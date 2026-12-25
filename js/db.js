@@ -1,0 +1,130 @@
+// Data layer. One API, two engines: Firebase (when config.js has keys) or an offline demo store in the browser.
+import { CONFIG } from './config.js';
+import { seedMenu, DEFAULT_SETTINGS } from './seed.js';
+
+export const live = !!(CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId);
+export const db = {};
+const withDefaults = s => ({ ...DEFAULT_SETTINGS, ...(s || {}) });
+
+/* ---------------------------- demo engine ---------------------------- */
+function makeDemo() {
+  const KEY = 'qr3-demo';
+  let st;
+  const subs = [];
+  const uid = (() => { let u = localStorage.getItem('qr3-uid'); if (!u) { u = 'g' + Math.random().toString(36).slice(2, 10); localStorage.setItem('qr3-uid', u); } return u; })();
+  const fresh = () => ({ menu: seedMenu(), settings: { ...DEFAULT_SETTINGS }, promos: [], orders: [], members: [], admins: [], counter: 100 });
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  st = read() || fresh();
+  const write = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('demo storage full', e); } bc && bc.postMessage(1); };
+  const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('qr3') : null;
+  const data = { menu: () => st.menu, settings: () => withDefaults(st.settings), promos: () => st.promos, admins: () => st.admins, members: () => st.members, me: () => st.members.find(m => m.uid === uid) || null };
+  const mine = () => st.orders.filter(o => o.uid === uid);
+  const run = s => s.cb(s.kind === 'orders' ? (s.all ? st.orders : mine()) : data[s.kind]());
+  const emit = () => subs.forEach(run);
+  if (bc) bc.onmessage = () => { st = read() || st; emit(); };
+  write();
+  const staffEmail = () => localStorage.getItem('qr3-staff');
+  const commit = () => { write(); emit(); };
+  return {
+    mode: 'demo',
+    async init() { return { uid }; },
+    watch(kind, cb, opts = {}) { const s = { kind, cb, all: !!opts.all }; subs.push(s); setTimeout(() => run(s), 0); return () => subs.splice(subs.indexOf(s), 1); },
+    async saveItem(it) { const i = st.menu.findIndex(m => m.id === it.id); if (i < 0) st.menu.push(it); else st.menu[i] = it; commit(); },
+    async deleteItem(id) { st.menu = st.menu.filter(m => m.id !== id); commit(); },
+    async seed() { st.menu = seedMenu(); commit(); },
+    async saveSettings(p) { st.settings = { ...st.settings, ...p }; commit(); },
+    async savePromo(p) { st.promos = st.promos.filter(x => x.code !== p.code).concat(p); commit(); },
+    async deletePromo(c) { st.promos = st.promos.filter(x => x.code !== c); commit(); },
+    async placeOrder(o) { st.counter += 1; const x = { ...o, no: st.counter }; st.orders.push(x); commit(); return x; },
+    async updateOrder(id, patch) { const o = st.orders.find(x => x.id === id); if (o) Object.assign(o, patch); commit(); },
+    async rateOrder(id, rating, comment) { const o = st.orders.find(x => x.id === id && x.uid === uid); if (o) { o.rating = rating; o.comment = comment || ''; } commit(); },
+    async saveMe(m) { const i = st.members.findIndex(x => x.uid === uid); const v = { ...m, uid }; if (i < 0) st.members.push(v); else st.members[i] = v; commit(); },
+    async googleGuest() { throw new Error('demo'); },
+    async guestSignOut() { st.members = st.members.filter(m => m.uid !== uid); commit(); },
+    async staffInfo() { const email = staffEmail(); if (!email) return { user: null }; const a = st.admins.find(x => x.email === email); return a ? { user: { email, name: a.name }, role: a.role } : { user: { email }, role: null, canClaim: st.admins.length === 0 }; },
+    async resendVerify() {}, async resetPassword() {},
+    async signInStaff(email) { email = String(email || '').trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('email'); localStorage.setItem('qr3-staff', email); return this.staffInfo(); },
+    async signOutStaff() { localStorage.removeItem('qr3-staff'); },
+    async claimOwner() { const email = staffEmail(); if (st.admins.length) throw new Error('taken'); st.admins.push({ email, role: 'owner', name: '' }); commit(); },
+    async addAdmin(email, role, name) { email = email.trim().toLowerCase(); st.admins = st.admins.filter(a => a.email !== email).concat({ email, role, name: name || '' }); commit(); },
+    async removeAdmin(email) { st.admins = st.admins.filter(a => a.email !== email); commit(); }
+  };
+}
+
+/* --------------------------- firebase engine --------------------------- */
+async function makeLive() {
+  const base = 'https://www.gstatic.com/firebasejs/10.14.1/';
+  const [A, Au, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
+  const app = A.initializeApp(CONFIG.firebase), auth = Au.getAuth(app), fs = F.getFirestore(app);
+  const { doc, collection, onSnapshot, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, runTransaction, query, where, orderBy, limit } = F;
+  const clean = o => JSON.parse(JSON.stringify(o));
+  const ready = new Promise(res => { const un = Au.onAuthStateChanged(auth, async u => { if (!u) { try { await Au.signInAnonymously(auth); } catch (e) { console.error(e); res(null); } return; } un(); res(u); }); });
+  const colWatch = (path, cb, q) => onSnapshot(q || collection(fs, path), s => cb(s.docs.map(d => d.data())), e => console.warn(path, e.code));
+  const emailOf = () => { const u = auth.currentUser; return u && !u.isAnonymous && u.email ? u.email.toLowerCase() : null; };
+  return {
+    mode: 'live',
+    async init() { const u = await ready; return { uid: u && u.uid }; },
+    watch(kind, cb, opts = {}) {
+      const uid = auth.currentUser && auth.currentUser.uid;
+      if (kind === 'menu') return colWatch('menu', l => cb(l.sort((a, b) => (a.order || 0) - (b.order || 0))));
+      if (kind === 'promos') return colWatch('promos', cb);
+      if (kind === 'members') return colWatch('members', cb);
+      if (kind === 'admins') return colWatch('admins', cb);
+      if (kind === 'settings') return onSnapshot(doc(fs, 'config', 'settings'), s => cb(withDefaults(s.exists() ? s.data() : {})), e => console.warn(e.code));
+      if (kind === 'me') return onSnapshot(doc(fs, 'members', uid), s => cb(s.exists() ? s.data() : null), e => console.warn(e.code));
+      if (kind === 'orders') return opts.all
+        ? colWatch('orders', cb, query(collection(fs, 'orders'), orderBy('createdAt', 'desc'), limit(500)))
+        : colWatch('orders', cb, query(collection(fs, 'orders'), where('uid', '==', uid)));
+    },
+    async saveItem(it) { await setDoc(doc(fs, 'menu', it.id), clean(it)); },
+    async deleteItem(id) { await deleteDoc(doc(fs, 'menu', id)); },
+    async seed() { const items = seedMenu(); for (let i = 0; i < items.length; i += 400) { const b = writeBatch(fs); items.slice(i, i + 400).forEach(it => b.set(doc(fs, 'menu', it.id), it)); await b.commit(); } },
+    async saveSettings(p) { await setDoc(doc(fs, 'config', 'settings'), clean(p), { merge: true }); },
+    async savePromo(p) { await setDoc(doc(fs, 'promos', p.code), clean(p)); },
+    async deletePromo(c) { await deleteDoc(doc(fs, 'promos', c)); },
+    async placeOrder(o) {
+      const ref = doc(fs, 'counters', 'orders'); let no;
+      await runTransaction(fs, async tx => { const s = await tx.get(ref), n = s.exists() ? s.data().n + 1 : 1; tx.set(ref, { n }); no = 100 + n; tx.set(doc(fs, 'orders', o.id), clean({ ...o, no })); });
+      return { ...o, no };
+    },
+    async updateOrder(id, patch) { await updateDoc(doc(fs, 'orders', id), clean(patch)); },
+    async rateOrder(id, rating, comment) { await updateDoc(doc(fs, 'orders', id), { rating, comment: comment || '' }); },
+    async saveMe(m) { await setDoc(doc(fs, 'members', auth.currentUser.uid), clean({ ...m, uid: auth.currentUser.uid })); },
+    async googleGuest() {
+      const p = new Au.GoogleAuthProvider(), u = auth.currentUser; let r;
+      try { r = u && u.isAnonymous ? await Au.linkWithPopup(u, p) : await Au.signInWithPopup(auth, p); }
+      catch (e) { if (e.code === 'auth/credential-already-in-use') r = await Au.signInWithPopup(auth, p); else throw e; }
+      return { name: r.user.displayName || '', email: r.user.email || '' };
+    },
+    async guestSignOut() { await Au.signOut(auth); },
+    async staffInfo() {
+      let email = emailOf(); if (!email) return { user: null };
+      const u = auth.currentUser, user = { email, name: u.displayName || '' };
+      if (!u.emailVerified) { try { await u.reload(); await u.getIdToken(true); } catch (e) { /* offline */ } if (!auth.currentUser.emailVerified) return { user, role: null, unverified: true }; }
+      const s = await getDoc(doc(fs, 'admins', email));
+      if (s.exists()) return { user, role: s.data().role };
+      const setup = await getDoc(doc(fs, 'setup', 'state'));
+      return { user, role: null, canClaim: !setup.exists() };
+    },
+    async signInStaff(email, pw, create) {
+      if (email && pw) {
+        email = String(email).trim();
+        if (create) { const c = await Au.createUserWithEmailAndPassword(auth, email, pw); try { await Au.sendEmailVerification(c.user); } catch (e) { /* resend later */ } }
+        else await Au.signInWithEmailAndPassword(auth, email, pw);
+      } else await Au.signInWithPopup(auth, new Au.GoogleAuthProvider());
+      return this.staffInfo();
+    },
+    async resendVerify() { await Au.sendEmailVerification(auth.currentUser); },
+    async resetPassword(email) { await Au.sendPasswordResetEmail(auth, String(email).trim()); },
+    async signOutStaff() { await Au.signOut(auth); },
+    async claimOwner() { const email = emailOf(), b = writeBatch(fs); b.set(doc(fs, 'admins', email), { email, role: 'owner', name: auth.currentUser.displayName || '', addedAt: Date.now() }); b.set(doc(fs, 'setup', 'state'), { owner: email, at: Date.now() }); await b.commit(); },
+    async addAdmin(email, role, name) { email = email.trim().toLowerCase(); await setDoc(doc(fs, 'admins', email), { email, role, name: name || '', addedAt: Date.now() }); },
+    async removeAdmin(email) { await deleteDoc(doc(fs, 'admins', email)); }
+  };
+}
+
+let started;
+export function init() {
+  if (!started) started = (async () => { const impl = live ? await makeLive() : makeDemo(); Object.assign(db, impl); return db.init(); })();
+  return started;
+}
