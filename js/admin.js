@@ -8,6 +8,17 @@ const A = { unverified: false, authMsg: '', user: null, role: null, canClaim: fa
 const root = () => $('#app');
 const ST = () => ({ staff: [1, 2, 1], perStaff: 4, ...A.settings });
 const NAV = [['overview', '📊', 'Overview', 1], ['orders', '🧾', 'Orders', 0], ['kitchen', '👨‍🍳', 'Kitchen screen', 0], ['menu', '📖', 'Menu', 1], ['promos', '🏷️', 'Promos', 1], ['customers', '👥', 'Customers', 1], ['reports', '📈', 'Reports', 1], ['qr', '🔳', 'QR codes', 1], ['settings', '⚙️', 'Settings', 1]];
+const AI = {
+  overview: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  kitchen: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1.5-3 4-3 7 0 2 1 3 3 3v8"/>',
+  menu: '<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 8h6"/>',
+  promos: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.500" cy="8.500" r="1.200"/>',
+  customers: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-3.500 3.200-5.500 6.500-5.500s5.900 2 6.500 5.500"/><path d="M16 4.500a3.500 3.500 0 0 1 0 7M18 14.800c2 .7 3.300 2.400 3.700 5.200"/>',
+  reports: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h3M20 18v3"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.700 1.700 0 0 0 .3 1.800l.1.1a2 2 0 1 1-2.800 2.800l-.1-.1a1.700 1.700 0 0 0-1.800-.3 1.700 1.700 0 0 0-1 1.500V21a2 2 0 1 1-4 0v-.1a1.700 1.700 0 0 0-1-1.500 1.700 1.700 0 0 0-1.800.3l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 1 1 0-4h.1a1.700 1.700 0 0 0 1.500-1 1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 0 0 0 1.800.3h0a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 1 1.500h0a1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800v0a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/>'
+};
 const allowed = () => NAV.filter(n => A.role === 'owner' || !n[3]);
 const dayStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
 const live_ = o => o.status !== 'Cancelled';
@@ -132,7 +143,7 @@ function ocard(o) {
 /* ---------------------------- shell & render ---------------------------- */
 function shell() {
   const items = allowed(), title = (items.find(n => n[0] === A.page) || items[0]);
-  const navHtml = items.map(n => `<button class="${A.page === n[0] ? 'on' : ''}" data-act="page" data-p="${n[0]}"><span>${n[1]}</span><em>${t(n[2])}</em>${n[0] === 'orders' && A.orders.filter(o => o.status === 'Received').length ? `<i class="dot">${A.orders.filter(o => o.status === 'Received').length}</i>` : ''}</button>`).join('');
+  const navHtml = items.map(n => `<button class="${A.page === n[0] ? 'on' : ''}" data-act="page" data-p="${n[0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${AI[n[0]]}</svg><em>${t(n[2])}</em>${n[0] === 'orders' && A.orders.filter(o => o.status === 'Received').length ? `<i class="dot">${A.orders.filter(o => o.status === 'Received').length}</i>` : ''}</button>`).join('');
   return `<div class="shell"><aside class="side"><div class="brand">${logoSvg(30, true)}<b>${esc(A.settings.cafeName || 'QR')}</b></div><nav>${navHtml}</nav><div class="me"><div class="mute sm">${esc(A.user.email)}</div><span class="badge">${t(A.role === 'owner' ? 'Owner' : 'Cashier')}</span><button class="btn ghost sm" data-act="signout">${t('Sign out')}</button></div></aside>
   <div class="main"><header class="topbar"><h1>${t(title[2])}</h1><div class="top-r">${live ? '' : `<span class="pill">${t('Demo mode')}</span>`}<button class="btn sm" data-act="sound">${A.sound ? '🔔' : '🔕'}</button><button class="btn ghost sm" data-act="lang">${lang === 'ar' ? 'English' : 'العربية'}</button><a class="btn ghost sm" href="../" target="_blank" rel="noopener">${t('Customer app')}</a></div></header><div id="page" class="content">${pages[title[0]]()}</div></div><nav class="mnav">${navHtml}</nav></div>`;
 }
