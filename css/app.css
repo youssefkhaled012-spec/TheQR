@@ -208,3 +208,22 @@ html[dir=rtl] body{font-family:Cairo,Montserrat,system-ui,sans-serif}
 .staffcta{margin:.4rem 0 .2rem;background:#fff;border:1.5px solid #0a0a0a;color:#0a0a0a}
 .top{flex-wrap:wrap;gap:.5rem}.top-r{flex-wrap:wrap;justify-content:flex-end}
 #app.still *{animation:none!important}
+
+/* ===== v4: nav, section tiles, join bar ===== */
+.tabbar{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));border-radius:26px;overflow:visible;background:rgba(255,255,255,.96);box-shadow:0 10px 30px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.05)}
+.tabbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;padding:6px 2px;border-radius:20px;font-size:.7rem;font-weight:600;line-height:1.15;color:#6f6f6f;transition:background .2s,color .2s}
+.tabbar button em{font-style:normal;white-space:nowrap}
+.tabbar button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tabbar button.on{background:#0a0a0a;color:#fff;font-weight:700}
+.cartbar{bottom:calc(86px + env(safe-area-inset-bottom))}
+#app{padding-bottom:170px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin:.7rem 0}
+.tile{display:flex;flex-direction:column;align-items:center;gap:.5rem;padding:.9rem .3rem .8rem;border:1.5px solid #e4e4e4;border-radius:22px;background:#fff;cursor:pointer;font-weight:700;font-size:.82rem;line-height:1.2;color:#0a0a0a;box-shadow:0 1px 3px rgba(0,0,0,.05);transition:background .2s,color .2s,transform .12s}
+.tile:active{transform:scale(.96)}
+.tile i{font-style:normal;display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#f1f1f1;font-size:1.7rem}
+.tile.on{background:#0a0a0a;color:#fff;border-color:#0a0a0a}.tile.on i{background:rgba(255,255,255,.16)}
+.joinbar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;background:#0a0a0a;color:#fff;border-radius:18px;padding:.7rem .8rem .7rem 1rem;margin:.6rem 0}
+.joinbar b{font-size:.88rem;line-height:1.25;display:block}
+.joinbar .btn.primary{background:#fff;color:#0a0a0a;border-color:#fff;flex:none}
+.top{min-height:60px}
+.top .brand{min-width:0}.top .brand b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:7rem}

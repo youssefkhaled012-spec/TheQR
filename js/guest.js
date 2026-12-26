@@ -1,7 +1,7 @@
 import { db, init, live } from './db.js';
 import { t, lang, setLang, applyDir } from './i18n.js';
 import { $, $$, esc, money, mmss, nm, cat as catName, dsc, toast, beep, debounce, loadScript, logoSvg, STATUS, num } from './ui.js';
-import { PLACES } from './seed.js';
+import { PLACES, seedMenu } from './seed.js';
 
 const hash = (location.hash.match(/table-(\d+)/) || location.search.match(/table=(\d+)/) || [])[1] || '1';
 const S = { view: 'home', hist: [], place: 0, cat: null, q: '', cart: {}, pay: 'visa', promo: '', table: hash, qrTable: hash, open: null, menu: [], settings: {}, promos: [], orders: [], me: null, uid: null, eye: null, rt: 0, rcv: '', last: null, gift: false, ready: false, busy: false, joinDraft: {} };
@@ -30,11 +30,18 @@ function header() {
   const back = S.hist.length && !['home', 'join'].includes(S.view) ? `<button class="btn ghost sm" data-act="back">${lang === 'ar' ? '→' : '←'} ${t('Back')}</button>` : '';
   return `<header class="top"><div class="brand">${logoSvg(34, true)}<b>${esc(S.settings.cafeName || 'QR')}</b></div><div class="top-r">${back}<a class="btn ghost sm staffbtn" href="admin/">🔑 ${t('Staff')}</a><span class="pill">${t('Table')} ${esc(S.table)}</span><button class="btn ghost sm" data-act="lang" aria-label="Language">${lang === 'ar' ? 'English' : 'العربية'}</button></div></header>`;
 }
+const ICON = {
+  menu: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1.5-3 4-3 7 0 2 1 3 3 3v8"/>',
+  home: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 13h18"/><path d="M12 8C9 8 8 4.5 10 4s2 4 2 4zm0 0c3 0 4-3.500 2-4s-2 4-2 4z"/>',
+  orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>'
+};
 function nav() {
   if (S.view === 'join') return '';
-  const it = [['home', '🏠', 'Home'], ['menu', '📖', 'Menu'], ['orders', '🧾', 'Orders'], ['profile', '👤', 'Profile']];
-  return `<nav class="tabbar">${it.map(([v, i, l]) => `<button class="${S.view === v ? 'on' : ''}" data-act="go" data-v="${v}"><span>${i}</span>${t(l)}</button>`).join('')}</nav>`;
+  const it = [['menu', 'Menu'], ['home', 'Offers'], ['orders', 'Orders'], ['profile', 'Profile']];
+  return `<nav class="tabbar" aria-label="Main">${it.map(([v, l]) => `<button class="${S.view === v ? 'on' : ''}" data-act="go" data-v="${v}" ${S.view === v ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[v]}</svg><em>${t(l)}</em></button>`).join('')}</nav>`;
 }
+const tiles = act => `<div class="tiles">${PLACES.map(p => `<button class="tile ${act === 'place' && S.place === p.id && !S.q ? 'on' : ''}" data-act="${act}" data-p="${p.id}"><i>${p.icon}</i><b>${t(p.en)}</b></button>`).join('')}</div>`;
 function cartBar() {
   if (!cnt() || ['join', 'cart', 'status'].includes(S.view)) return '';
   return `<div class="cartbar"><button class="btn primary wide" data-act="go" data-v="cart">${t('View cart')} · ${cnt()} · ${money(subtotal())}</button></div>`;
@@ -47,26 +54,27 @@ function rewards() {
 const views = {
   join() {
     const d = S.joinDraft;
-    return `<a class="btn wide staffcta" href="admin/">🔑 ${t('Owner / staff sign in')}</a><section class="hero"><h1>${t('Welcome to {name}', { name: esc(S.settings.cafeName || 'QR') })}</h1><p>${t('Order from your seat. Join our loyalty card and get a birthday treat.')}</p></section>
-    <button class="btn google wide" data-act="google"><b>G</b> ${t('Continue with Google')}</button><p class="mute center">${t('or')}</p>
-    <form id="joinform" class="stack" autocomplete="on"><label>${t('Name')}<input id="j_n" autocomplete="name" value="${esc(d.n || '')}"></label>
-    <label>${t('Phone or Gmail')}<input id="j_p" autocomplete="username" inputmode="email" value="${esc(d.p || '')}"></label>
-    <label>${t('Birthday')}<input id="j_b" type="date" value="${esc(d.b || '')}"></label>
+    return `<section class="hero"><h1>${t('Collect points, earn free dessert')}</h1><p>${t('Join with just your phone number.')}</p></section>
+    <form id="joinform" class="stack" autocomplete="on"><label>${t('Phone number')}<input id="j_p" type="tel" autocomplete="tel" inputmode="tel" placeholder="01xxxxxxxxx" value="${esc(d.p || '')}"></label>
+    <label>${t('Name (optional)')}<input id="j_n" autocomplete="name" value="${esc(d.n || '')}"></label>
+    <label>${t('Birthday (optional)')}<input id="j_b" type="date" value="${esc(d.b || '')}"></label>
     <label class="check"><input type="checkbox" id="j_ok" ${d.ok === false ? '' : 'checked'}> ${t('Send me birthday offers')}</label>
-    <button class="btn primary wide" type="submit">${t('Join and see the menu')}</button><button class="btn ghost wide" type="button" data-act="skip">${t('Skip for now')}</button></form>`;
+    <button class="btn primary wide" type="submit">${t('Create my account')}</button>
+    <button class="btn google wide" type="button" data-act="google"><b>G</b> ${t('Continue with Google')}</button>
+    <button class="btn ghost wide" type="button" data-act="skip">${t('Back to the menu')}</button></form>`;
   },
   home() {
     const cm = closedText();
     const pr = S.promos.filter(p => p.on && (!p.until || p.until >= Date.now())).slice(0, 3);
     const slides = [`<div class="slide dark"><small>${t('Limited reward unlocked')}</small><b>🎁 ${t('A free chocolate chip cookie, while it lasts.')}</b><span>EGP ${S.settings.giftMin || 300}+</span></div>`, `<div class="slide"><small>${t('Collect points')}</small><b>⭐ ${t('1 point for every EGP {n}', { n: S.settings.pointsPer || 30 })}</b><span>${goal()} = 🍰</span></div>`, ...pr.map(p => `<div class="slide dark"><small>${t('Promo code')}</small><b>${esc(p.code)}</b><span>${p.type === 'pct' ? p.value + '%' : money(p.value)} ${t('off')}</span></div>`)];
-    return `<section class="greet"><p class="eyebrow">${t('Your first visit treat')}</p><h1>${S.me ? t('Hello, {name} 👋', { name: esc(S.me.name.split(' ')[0]) }) : t('Collect points, earn free dessert')}</h1></section><div class="slides">${slides.join('')}</div>
+    return `<section class="greet"><p class="eyebrow">${t('Your first visit treat')}</p><h1>${S.me ? (S.me.name ? t('Hello, {name} 👋', { name: esc(S.me.name.split(' ')[0]) }) : t('Welcome back 👋')) : t('Collect points, earn free dessert')}</h1></section><div class="slides">${slides.join('')}</div>
     ${cm ? `<div class="card warnbox">${esc(cm)}</div>` : ''}${rewards()}
-    <h2>${t('What would you like?')}</h2><div class="sections">${PLACES.map(p => `<div class="sec c${p.id}"><button class="cover" data-act="sec" data-p="${p.id}"><span class="ic">${p.icon}</span><b>${t(p.en)}</b><small>${esc(lang === 'ar' ? p.descAr : p.desc)}</small></button><div class="chips">${cats(p.id).map(c => { const m = S.menu.find(x => x.cat === c); return `<button class="chip" data-act="sec" data-p="${p.id}" data-c="${esc(c)}">${esc(lang === 'ar' && m.catAr ? m.catAr : c)}</button>`; }).join('')}</div></div>`).join('')}</div>`;
+    <h2>${t('What would you like?')}</h2>${tiles('sec')}`;
   },
   menu() {
     const cs = cats(S.place); if (!S.cat || (S.cat !== '★' && !cs.includes(S.cat))) S.cat = cs[0];
     const cm = closedText();
-    return `${cm ? `<div class="card warnbox">${esc(cm)}</div>` : ''}<div class="seg">${PLACES.map(p => `<button class="${S.place === p.id && !S.q ? 'on' : ''}" data-act="place" data-p="${p.id}"><span>${p.icon}</span>${t(p.en)}</button>`).join('')}</div>
+    return `${cm ? `<div class="card warnbox">${esc(cm)}</div>` : ''}${S.me ? '' : `<div class="joinbar"><div><b>${t('Collect points, earn free dessert')}</b></div><button class="btn primary sm" data-act="go" data-v="join">${t('Join now')}</button></div>`}${tiles('place')}
     <input id="q" class="search" type="search" placeholder="${t('Search the whole menu')}" value="${esc(S.q)}" autocomplete="off">
     <div class="chips stick">${S.me ? `<button class="chip ${S.cat === '★' ? 'on' : ''}" data-act="cat" data-c="★">♥ ${t('Favourites')}</button>` : ''}${cs.map(c => { const m = S.menu.find(x => x.cat === c); return `<button class="chip ${S.cat === c ? 'on' : ''}" data-act="cat" data-c="${esc(c)}">${esc(lang === 'ar' && m.catAr ? m.catAr : c)}</button>`; }).join('')}</div><div id="list">${list()}</div>`;
   },
@@ -105,7 +113,7 @@ const views = {
   },
   profile() {
     if (!S.me) return `<h1>${t('Profile')}</h1>${rewards()}<button class="btn wide" data-act="lang">${lang === 'ar' ? 'English' : 'العربية'}</button><p class="center mute sm"><a href="admin/">${t('Staff sign in')}</a></p>`;
-    return `<h1>${t('Profile')}</h1><div class="card"><h2>${t('Personal info')}</h2><div class="row2"><span>${t('Name')}</span><b>${esc(S.me.name)}</b></div><div class="row2"><span>${t('Phone or Gmail')}</span><b>${esc(S.me.contact)}</b></div><div class="row2"><span>${t('Birthday')}</span><b>${esc(S.me.birthday)}</b></div></div>${rewards()}
+    return `<h1>${t('Profile')}</h1><div class="card"><h2>${t('Personal info')}</h2><div class="row2"><span>${t('Name')}</span><b>${esc(S.me.name)}</b></div><div class="row2"><span>${t('Phone or Gmail')}</span><b>${esc(S.me.contact)}</b></div><div class="row2"><span>${t('Birthday')}</span><b>${esc(S.me.birthday || '-')}</b></div></div>${rewards()}
     <div class="card"><label class="check"><input type="checkbox" id="notify" ${S.me.offers ? 'checked' : ''}> ${t('Birthday offers')}</label></div><button class="btn wide" data-act="lang">${lang === 'ar' ? 'English' : 'العربية'}</button><button class="btn ghost wide" data-act="logout">${t('Log out')}</button><p class="center mute sm"><a href="admin/">${t('Staff sign in')}</a></p>`;
   }
 };
@@ -152,7 +160,7 @@ const A = {
   back() { S.view = S.hist.pop() || 'home'; render(); },
   go(e, el) { go(el.dataset.v); },
   lang() { setLang(lang === 'ar' ? 'en' : 'ar'); render(); },
-  skip() { go('home'); },
+  skip() { S.hist = []; S.view = 'menu'; render(); window.scrollTo(0, 0); },
   async google() { try { const g = await db.googleGuest(); S.joinDraft = { ...S.joinDraft, n: g.name, p: g.email }; toast('Signed in with Google. Add your birthday to finish.'); render(); } catch (e) { toast(live ? 'Google sign-in did not work' : 'Google sign-in is available in the live version'); } },
   sec(e, el) { S.place = +el.dataset.p; S.cat = el.dataset.c || null; S.q = ''; S.open = null; go('menu'); },
   place(e, el) { S.place = +el.dataset.p; S.cat = null; S.q = ''; S.open = null; render(); },
@@ -192,10 +200,10 @@ document.addEventListener('submit', async e => {
   if (e.target.id !== 'joinform') return; e.preventDefault();
   const n = $('#j_n').value.trim(), p = $('#j_p').value.trim(), b = $('#j_b').value, ok = $('#j_ok').checked;
   S.joinDraft = { n, p, b, ok };
-  if (!n || !p || !b) return toast('Fill in name, contact and birthday');
+  if (!p) return toast('Enter your phone number');
   if (!(/^\S+@\S+\.\S+$/.test(p) || p.replace(/\D/g, '').length >= 8)) return toast('Enter a valid phone number or email');
   S.me = { name: n, contact: p, birthday: b, offers: ok, favs: S.me?.favs || [] };
-  await db.saveMe(S.me); S.hist = []; S.view = 'home'; render();
+  await db.saveMe(S.me); S.hist = []; S.view = 'menu'; render();
 });
 document.addEventListener('input', debounce(e => { if (e.target.id === 'q') { S.q = e.target.value; redrawList(); } if (e.target.id === 'rc') S.rcv = e.target.value; }, 90));
 document.addEventListener('change', e => {
@@ -232,7 +240,7 @@ let prevStatus = {};
 async function boot() {
   applyDir();
   const { uid } = await init(); S.uid = uid;
-  db.watch('menu', l => { S.menu = l; if (S.ready && ['menu', 'home', 'cart'].includes(S.view) && !document.activeElement?.matches?.('input,select')) render(); });
+  db.watch('menu', l => { S.menu = l.length ? l : seedMenu(); if (S.ready && ['menu', 'home', 'cart'].includes(S.view) && !document.activeElement?.matches?.('input,select')) render(); });
   db.watch('settings', s => { S.settings = s; if (S.ready && !document.activeElement?.matches?.('input,select')) render(); });
   db.watch('promos', l => { S.promos = l; });
   db.watch('me', m => { S.me = m; });
@@ -242,7 +250,7 @@ async function boot() {
     if (S.ready && ['status', 'orders', 'profile', 'home'].includes(S.view) && !document.activeElement?.matches?.('input')) render();
   });
   await new Promise(r => setTimeout(r, 30));
-  S.view = S.me ? 'home' : 'join'; S.ready = true; render();
+  S.view = 'menu'; S.ready = true; render();
   setInterval(() => {
     if (S.view !== 'status' || document.activeElement?.matches?.('input')) return;
     const o = S.orders.find(x => x.id === S.last), c = $('.clock'); if (!o || !c) return;
