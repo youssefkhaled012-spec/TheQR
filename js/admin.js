@@ -7,7 +7,7 @@ import * as K from './kitchen.js';
 const A = { unverified: false, authMsg: '', user: null, role: null, canClaim: false, page: 'overview', menu: [], settings: {}, promos: [], orders: [], members: [], admins: [], ready: false, filter: 'Received', range: 'today', edit: null, ticket: null, cancel: null, mq: '', mc: '', cq: '', baseUrl: '' };
 const root = () => $('#app');
 const ST = () => ({ staff: [1, 2, 1], perStaff: 4, ...A.settings });
-const NAV = [['overview', '📊', 'Overview', 1], ['orders', '🧾', 'Orders', 0], ['kitchen', '👨‍🍳', 'Kitchen screen', 0], ['menu', '📖', 'Menu', 1], ['promos', '🏷️', 'Promos', 1], ['customers', '👥', 'Customers', 1], ['reports', '📈', 'Reports', 1], ['qr', '🔳', 'QR codes', 1], ['settings', '⚙️', 'Settings', 1]];
+const NAV = [['overview', '📊', 'Overview', 1], ['orders', '🧾', 'Orders', 0], ['kitchen', '👨‍🍳', 'Kitchen screen', 0], ['menu', '📖', 'Menu', 1], ['promos', '🏷️', 'Promos', 1], ['customers', '👥', 'Customers', 1], ['reports', '📈', 'Reports', 1], ['qr', '🔳', 'QR codes', 2], ['settings', '⚙️', 'Settings', 2]];
 const AI = {
   overview: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
@@ -19,7 +19,10 @@ const AI = {
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h3M20 18v3"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.700 1.700 0 0 0 .3 1.800l.1.1a2 2 0 1 1-2.800 2.800l-.1-.1a1.700 1.700 0 0 0-1.800-.3 1.700 1.700 0 0 0-1 1.500V21a2 2 0 1 1-4 0v-.1a1.700 1.700 0 0 0-1-1.500 1.700 1.700 0 0 0-1.800.3l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 1 1 0-4h.1a1.700 1.700 0 0 0 1.500-1 1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 0 0 0 1.800.3h0a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 1 1.500h0a1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800v0a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/>'
 };
-const allowed = () => NAV.filter(n => A.role === 'owner' || !n[3]);
+const RANK = { owner: 2, manager: 1, cashier: 0 };
+const rank = () => RANK[A.role] ?? 0;
+const allowed = () => NAV.filter(n => rank() >= (n[3] === 0 ? 0 : n[3] === 2 ? 2 : 1));
+const roleName = r => t(r === 'owner' ? 'Owner' : r === 'manager' ? 'Manager' : 'Cashier');
 const dayStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
 const live_ = o => o.status !== 'Cancelled';
 const inRange = (days) => A.orders.filter(o => live_(o) && o.createdAt >= dayStart() - (days - 1) * 864e5);
@@ -116,7 +119,7 @@ const pages = {
     <form class="card stack" data-form="ord"><h3>${t('Ordering')}</h3>${f('tables', 'Number of tables', v.tables, 'number', 'min=1')}${f('maxOrder', 'Maximum items per order', v.maxOrder, 'number', 'min=1')}${f('giftMin', 'Free cookie reward above (EGP)', v.giftMin, 'number', 'min=0')}${ck('paused', 'Pause ordering', v.paused)}${ck('hoursOn', 'Enforce opening hours', v.hoursOn)}${f('openFrom', 'Opens at', v.openFrom, 'time')}${f('openTo', 'Closes at', v.openTo, 'time')}<button class="btn primary">${t('Save settings')}</button></form>
     <form class="card stack" data-form="kit"><h3>${t('Kitchen staff')}</h3>${f('s0', 'Staff on drinks', v.staff[0], 'number', 'min=1')}${f('s1', 'Staff in the kitchen', v.staff[1], 'number', 'min=1')}${f('s2', 'Staff on desserts', v.staff[2], 'number', 'min=1')}${f('perStaff', 'Orders each person can handle at once', v.perStaff, 'number', 'min=1')}<p class="mute sm">${t('Estimates use how long each dish takes, how many orders are cooking now, and how many staff you have. An order can only be accepted while there is room.')}</p><button class="btn primary">${t('Save settings')}</button></form>
     <form class="card stack" data-form="loy"><h3>${t('Loyalty')}</h3>${f('pointsPer', 'EGP per point', v.pointsPer, 'number', 'min=1')}${f('rewardAt', 'Points for a free dessert', v.rewardAt, 'number', 'min=1')}<button class="btn primary">${t('Save settings')}</button></form>
-    ${owner ? `<div class="card"><h3>${t('Team')}</h3><p class="mute sm">${t('Everyone signs in with their own Google account. Owners see everything; cashiers see only orders and the kitchen screen.')}</p>${A.admins.map(a => `<div class="row2"><span><b>${esc(a.email)}</b> <span class="badge">${t(a.role === 'owner' ? 'Owner' : 'Cashier')}</span></span>${a.email === A.user.email ? '' : `<button class="btn ghost sm" data-act="rmadmin" data-e="${esc(a.email)}">${t('Remove')}</button>`}</div>`).join('')}<form data-form="admin" class="grid-form"><input name="email" type="email" placeholder="Gmail" required><select name="role"><option value="cashier">${t('Cashier')}</option><option value="owner">${t('Owner')}</option></select><button class="btn primary">${t('Add person')}</button></form></div>` : ''}`;
+    ${owner ? `<div class="card"><h3>${t('Team')}</h3><p class="mute sm">${t('Everyone signs in with their own email. Owners see everything. Managers run the cafe but cannot change settings or the team. Cashiers see only orders and the kitchen screen.')}</p>${A.admins.map(a => `<div class="row2"><span><b>${esc(a.email)}</b> <span class="badge">${roleName(a.role)}</span></span>${a.email === A.user.email ? '' : `<button class="btn ghost sm" data-act="rmadmin" data-e="${esc(a.email)}">${t('Remove')}</button>`}</div>`).join('')}<form data-form="admin" class="grid-form"><input name="email" type="email" placeholder="Gmail" required><select name="role"><option value="cashier">${t('Cashier')}</option><option value="manager">${t('Manager')}</option><option value="owner">${t('Owner')}</option></select><button class="btn primary">${t('Add person')}</button></form></div>` : ''}`;
   }
 };
 const kpi = (l, v, c = '') => `<div class="kpi ${c}"><span>${l}</span><b>${v}</b></div>`;
@@ -144,7 +147,7 @@ function ocard(o) {
 function shell() {
   const items = allowed(), title = (items.find(n => n[0] === A.page) || items[0]);
   const navHtml = items.map(n => `<button class="${A.page === n[0] ? 'on' : ''}" data-act="page" data-p="${n[0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${AI[n[0]]}</svg><em>${t(n[2])}</em>${n[0] === 'orders' && A.orders.filter(o => o.status === 'Received').length ? `<i class="dot">${A.orders.filter(o => o.status === 'Received').length}</i>` : ''}</button>`).join('');
-  return `<div class="shell"><aside class="side"><div class="brand">${logoSvg(30, true)}<b>${esc(A.settings.cafeName || 'QR')}</b></div><nav>${navHtml}</nav><div class="me"><div class="mute sm">${esc(A.user.email)}</div><span class="badge">${t(A.role === 'owner' ? 'Owner' : 'Cashier')}</span><button class="btn ghost sm" data-act="signout">${t('Sign out')}</button></div></aside>
+  return `<div class="shell"><aside class="side"><div class="brand">${logoSvg(30, true)}<b>${esc(A.settings.cafeName || 'QR')}</b></div><nav>${navHtml}</nav><div class="me"><div class="mute sm">${esc(A.user.email)}</div><span class="badge">${roleName(A.role)}</span><button class="btn ghost sm" data-act="signout">${t('Sign out')}</button></div></aside>
   <div class="main"><header class="topbar"><h1>${t(title[2])}</h1><div class="top-r">${live ? '' : `<span class="pill">${t('Demo mode')}</span>`}<button class="btn sm" data-act="sound">${A.sound ? '🔔' : '🔕'}</button><button class="btn ghost sm" data-act="lang">${lang === 'ar' ? 'English' : 'العربية'}</button><a class="btn ghost sm" href="../" target="_blank" rel="noopener">${t('Customer app')}</a></div></header><div id="page" class="content">${pages[title[0]]()}</div></div><nav class="mnav">${navHtml}</nav></div>`;
 }
 function render() {
@@ -171,7 +174,8 @@ function subscribe() {
   const w = (k, cb, o) => unsubs.push(db.watch(k, cb, o));
   w('menu', l => { A.menu = l; soft(); }); w('settings', s => { A.settings = s; soft(); }); w('promos', l => { A.promos = l; soft(); });
   w('orders', l => { A.orders = l; const ids = new Set(l.map(o => o.id)); if (seen) { const fresh = l.filter(o => !seen.has(o.id) && o.status === 'Received'); if (fresh.length) { if (A.sound !== false) beep(); toast('New order #{n}', { n: fresh[0].no }); } } seen = ids; soft(); }, { all: true });
-  if (A.role === 'owner') { w('members', l => { A.members = l; soft(); }); w('admins', l => { A.admins = l; soft(); }); }
+  if (rank() >= 1) w('members', l => { A.members = l; soft(); });
+  if (A.role === 'owner') w('admins', l => { A.admins = l; soft(); });
 }
 async function refreshAuth() {
   const s = await db.staffInfo(); A.user = s.user; A.role = s.role || null; A.canClaim = !!s.canClaim; A.unverified = !!s.unverified;
