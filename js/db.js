@@ -2,7 +2,9 @@
 import { CONFIG } from './config.js';
 import { seedMenu, DEFAULT_SETTINGS } from './seed.js';
 
-export const live = !!(CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId);
+// Open any page with ?demo=1 to try the whole site in demo mode (data stays in that browser, nothing touches the real database). ?demo=0 switches it off.
+const forceDemo = (() => { try { const q = new URLSearchParams(location.search).get('demo'); if (q === '1') localStorage.setItem('qr-force-demo', '1'); if (q === '0') localStorage.removeItem('qr-force-demo'); return localStorage.getItem('qr-force-demo') === '1'; } catch (e) { return false; } })();
+export const live = !forceDemo && !!(CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId);
 export const db = {};
 const withDefaults = s => ({ ...DEFAULT_SETTINGS, ...(s || {}) });
 
