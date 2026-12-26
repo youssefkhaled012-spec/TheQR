@@ -227,3 +227,10 @@ html[dir=rtl] body{font-family:Cairo,Montserrat,system-ui,sans-serif}
 .joinbar .btn.primary{background:#fff;color:#0a0a0a;border-color:#fff;flex:none}
 .top{min-height:60px}
 .top .brand{min-width:0}.top .brand b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:7rem}
+
+/* ===== v4.1: desktop dashboard full width, no blue leftovers ===== */
+#app:has(.shell){max-width:none;padding-bottom:0}
+.side .mute{color:#a8a8a8}
+.side .badge{background:#1c1c1c;border-color:#333;color:#fff}
+.side .btn.ghost{color:#fff;border-color:#444;background:transparent}
+.hero{background-image:radial-gradient(circle at 85% 20%,#2a2a2a 0,transparent 55%)}
