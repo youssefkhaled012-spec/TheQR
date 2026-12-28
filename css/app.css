@@ -272,3 +272,34 @@ html[dir=rtl] body{font-family:Cairo,Montserrat,system-ui,sans-serif}
 .lockrow{margin-top:1rem;border-top:1px solid #e4e4e4;padding-top:.8rem}
 #printbox{display:none}
 @media print{body.printing-ticket>*:not(#printbox){display:none!important}body.printing-ticket #printbox{display:block;font-size:14px;line-height:1.5;color:#000;max-width:72mm}}
+
+/* v6: cashier board, tables, calls */
+.callrow{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:.6rem 0}.callrow .btn{min-height:48px}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;align-items:start}
+.col{background:#ececec;border-radius:16px;padding:.6rem;display:grid;gap:.6rem;align-content:start;min-height:60vh}.col h2{margin:.2rem .3rem}
+.col .ocard{background:#fff;padding:.8rem}.col .acts{display:grid;gap:.4rem}.col .btn{min-height:52px;width:100%}.col .paybox .btn{min-height:52px}
+.soundon{margin:0 0 .8rem;min-height:52px}
+.reqs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.6rem;margin-bottom:.8rem}.reqs:empty{display:none}
+.req-card{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;padding:.8rem;border-radius:14px;background:#0a0a0a;color:#fff}.req-card>b,.req-card>span{grid-column:1/-1}
+.req-card .btn{border-color:#fff;background:transparent;color:#fff;min-height:44px}.req-card .btn.primary{background:#fff;color:#0a0a0a}
+.tlayout.open{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:1rem;align-items:start}.tpanel{margin:0}
+.tmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:.6rem}
+.tcell{position:relative;min-height:100px;border-radius:16px;border:2px dashed #bbb;background:#fff;cursor:pointer;display:grid;place-content:center;gap:.1rem;text-align:center}.tcell b{font-size:1.6rem}.tcell span{font-size:.8rem}.tcell em{font-style:normal;font-size:.8rem;font-weight:700}.tcell i{position:absolute;top:4px;inset-inline-end:8px;font-style:normal}
+.tcell.busy{border:2px solid #0a0a0a}.tcell.bill{border:2px solid #0a0a0a;background:#0a0a0a;color:#fff}.tcell.sel{outline:3px solid #0a0a0a;outline-offset:2px}
+.billbody{display:grid;gap:.35rem}.billorder{border-bottom:1px solid var(--line);padding-bottom:.4rem}
+.qty .btn{min-width:44px}
+@media(min-width:821px) and (max-width:1300px){
+ .shell.focus{grid-template-columns:84px 1fr}.shell.focus .side{padding:.8rem .5rem}.shell.focus .side nav button{justify-content:center}.shell.focus .side nav button em,.shell.focus .side .brand b,.shell.focus .side .me .mute,.shell.focus .side .me .badge{display:none}.shell.focus .content{padding:.8rem}
+}
+.shell.focus .content{max-width:none}
+@media(max-width:700px){.board{grid-template-columns:1fr}.col{min-height:0}}
+@media(max-width:900px){.tlayout.open{grid-template-columns:1fr}.tlayout.open .tpanel{order:-1}}
+.col .ocard .acts{display:grid;grid-template-columns:1fr 1fr;justify-content:stretch;gap:.4rem}.col .ocard .acts>:first-child{grid-column:1/-1}.col .acts .btn{min-width:0;padding:.4rem .5rem}
+@media(min-width:821px) and (max-width:1300px){.shell.focus .side .me{display:none}.shell.focus .side nav button{padding:.7rem .3rem}.shell.focus .side nav button .dot{position:absolute;top:0;inset-inline-end:0;margin:0}}
+
+/* v7: larger touch targets on the guest side */
+.item .plus,.item .mini{min-width:46px;min-height:46px}
+#app:not(:has(.shell)) .chip{min-height:46px;padding-inline:1.1rem}
+#app:not(:has(.shell)) .btn.sm{min-height:44px}
+.qty .btn{min-height:44px}
+.bigphoto{width:100%;border-radius:16px;margin:.6rem 0}

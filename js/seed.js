@@ -45,5 +45,6 @@ export const DEFAULT_SETTINGS = {
   staff: [1, 2, 1], perStaff: 4,
   pointsPer: 30, rewardAt: 100,
   giftMin: 300,
+  servicePct: 0, taxPct: 0,
   ownerWa: '', ownerMail: ''
 };

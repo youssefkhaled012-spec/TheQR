@@ -18,6 +18,10 @@ let actx;
 export function beep() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination); o.frequency.value = 880; g.gain.value = .15; o.start(); setTimeout(() => o.stop(), 220); } catch (e) { /* no sound */ }
 }
+// Browsers only allow sound after the first tap, so staff screens unlock it on any click.
+export function unlockSound() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) { /* no sound */ } }
+export const soundReady = () => !!actx && actx.state === 'running';
+export function alarm() { [0, 260, 520].forEach(ms => setTimeout(beep, ms)); }
 export const debounce = (f, ms = 120) => { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => f(...a), ms); }; };
 export function loadScript(src) {
   return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.append(s); });

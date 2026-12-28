@@ -1,25 +1,33 @@
-import { db, init, live, demoQuery } from './db.js';
-import { paidSum, SIZE_EXTRA, ADDON_EXTRA } from './money.js';
+import { db, init, live, demo, cafe, demoQuery } from './db.js';
+import { points, fees, SIZE_EXTRA, ADDON_EXTRA } from './money.js';
 import { t, lang, setLang, applyDir } from './i18n.js';
 import { $, $$, esc, money, mmss, nm, cat as catName, dsc, toast, beep, debounce, loadScript, logoSvg, STATUS, num } from './ui.js';
 import { PLACES, seedMenu } from './seed.js';
 
 const hash = (location.hash.match(/table-(\d+)/) || location.search.match(/table=(\d+)/) || [])[1] || '1';
 const keyOf = () => (location.hash.match(/table-\d+-([a-z0-9]+)/) || [])[1] || '';
-const S = { tkey: keyOf(), sample: false, view: 'home', hist: [], place: 0, cat: null, q: '', cart: {}, pay: 'visa', promo: '', table: hash, qrTable: hash, open: null, menu: [], settings: {}, promos: [], orders: [], me: null, uid: null, eye: null, rt: 0, rcv: '', last: null, gift: false, ready: false, busy: false, joinDraft: {} };
+const S = { tkey: keyOf(), sample: false, view: 'home', hist: [], place: 0, cat: null, q: '', cart: {}, pay: 'visa', promo: '', table: hash, qrTable: hash, open: null, menu: [], settings: {}, promos: [], orders: [], me: null, uid: null, eye: null, rt: 0, rcv: '', last: null, gift: false, ready: false, busy: false, joinDraft: {}, asked: {}, reward: '' };
 const app = () => $('#app');
 const byId = id => S.menu.find(m => m.id === id);
 const cats = p => [...new Set(S.menu.filter(m => m.place === p).map(m => m.cat))];
 const cnt = () => Object.values(S.cart).reduce((a, b) => a + b, 0);
 const extraLabel = m => (/coffee|drinks|Mocktails|Smoothies|Tea|Specialty/i.test(m.cat) ? 'extra shot' : /Cakes|Sweet|Ice|Pastries|Cookies/.test(m.cat) ? 'ice cream' : /Salads|Soups|Breakfast|Kids|Grill/.test(m.cat) ? 'extra side' : 'extra cheese');
 const label = k => ({ 'extra shot': 'Extra shot', 'ice cream': 'Ice cream', 'extra side': 'Extra side', 'extra cheese': 'Extra cheese' }[k]);
-const myPoints = () => Math.floor(paidSum(S.orders) / (S.settings.pointsPer || 30));
+const myPoints = () => Math.max(0, points(S.orders, S.settings));
 const goal = () => S.settings.rewardAt || 100;
 const lines = () => Object.entries(S.cart).flatMap(([k, q]) => { const [id, size, ex] = k.split('|'), m = byId(id); if (!m) return []; const price = m.price + (+size ? SIZE_EXTRA : 0) + (+ex ? ADDON_EXTRA : 0); const sfx = (+size ? ', ' + t('large') : '') + (+ex ? ', ' + t(extraLabel(m)) : ''); return [{ key: k, id, q, place: m.place, min: m.min, name: m.name + (+size ? ', large' : '') + (+ex ? ', ' + extraLabel(m) : ''), disp: nm(m) + sfx, price }]; });
+const desserts = () => S.menu.filter(m => m.place === 2 && !m.sold);
+const rewardItem = () => (S.me && myPoints() >= goal() ? desserts().find(m => m.id === S.reward) : null);
+const rewardCard = () => (S.me && myPoints() >= goal() ? `<div class="card gift"><b>🍰 ${t('You have a free dessert')}</b><p class="mute sm">${t('Uses {n} points.', { n: goal() })}</p><select id="rw"><option value="">${t('Not now')}</option>${desserts().map(m => `<option value="${m.id}" ${S.reward === m.id ? 'selected' : ''}>${esc(nm(m))}</option>`).join('')}</select></div>` : '');
 const subtotal = () => lines().reduce((a, l) => a + l.q * l.price, 0);
 const promoObj = () => S.promos.find(p => p.on && p.code === S.promo && (!p.until || p.until >= Date.now()));
 const disc = () => { const p = promoObj(); if (!p) return 0; const s = subtotal(); return Math.min(s, p.type === 'pct' ? num(s * p.value / 100) : p.value); };
-const total = () => Math.max(0, subtotal() - disc());
+const bill = () => fees(Math.max(0, num(subtotal() - disc())), S.settings);
+const total = () => bill().total;
+// Why this phone cannot act for a table at all (ordering or calling staff).
+const tableProblem = () => S.sample || +S.qrTable < 1 || +S.qrTable > (S.settings.tables || 20) || (S.settings.tableLock && !S.tkey);
+const asked = type => Date.now() - (S.asked[type + S.table] || 0) < 90000;
+const service = () => tableProblem() ? '' : `<div class="callrow">${[['waiter', '🙋', 'Call waiter'], ['bill', '🧾', 'Ask for the bill']].map(([k, i, l]) => `<button class="btn ghost" data-act="ask" data-k="${k}" ${asked(k) ? 'disabled' : ''}>${i} ${asked(k) ? t('Staff notified ✓') : t(l)}</button>`).join('')}</div>`;
 const closedMsg = () => {
   const v = S.settings;
   if (S.sample) return 'This is a sample menu. Ordering opens once the café adds its own menu.';
@@ -34,7 +42,7 @@ const closedText = () => { const m = closedMsg(); return m ? t(m, { a: S.setting
 /* ------------------------------ views ------------------------------ */
 function header() {
   const back = S.hist.length && !['home', 'join'].includes(S.view) ? `<button class="btn ghost sm" data-act="back">${lang === 'ar' ? '→' : '←'} ${t('Back')}</button>` : '';
-  return `${demoQuery ? `<div class="demobar">${t('Demo: orders here are not real.')} <a href="?demo=0">${t('Exit demo')}</a></div>` : ''}<header class="top"><div class="brand">${logoSvg(34, true)}<b>${esc(S.settings.cafeName || 'QR')}</b></div><div class="top-r">${back}<a class="btn ghost sm staffbtn" href="admin/${demoQuery}">🔑 ${t('Staff')}</a><span class="pill">${t('Table')} ${esc(S.table)}</span><button class="btn ghost sm" data-act="lang" aria-label="Language">${lang === 'ar' ? 'English' : 'العربية'}</button></div></header>`;
+  return `${demo ? `<div class="demobar">${t('Demo: orders here are not real.')} <a href="?demo=0${cafe ? '&c=' + cafe : ''}">${t('Exit demo')}</a></div>` : ''}<header class="top"><div class="brand">${logoSvg(34, true)}<b>${esc(S.settings.cafeName || 'QR')}</b></div><div class="top-r">${back}<span class="pill">${t('Table')} ${esc(S.table)}</span><button class="btn ghost sm" data-act="lang" aria-label="Language">${lang === 'ar' ? 'English' : 'العربية'}</button></div></header>`;
 }
 const ICON = {
   menu: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1.5-3 4-3 7 0 2 1 3 3 3v8"/>',
@@ -54,8 +62,8 @@ function cartBar() {
 }
 function rewards() {
   if (!S.me) return `<div class="card"><b>${t('Collect points')}</b><p class="mute">${t('Join the loyalty card to earn points toward a free dessert.')}</p><button class="btn primary" data-act="go" data-v="join">${t('Join now')}</button></div>`;
-  const p = myPoints(), g = goal(), pc = p % g;
-  return `<div class="card loy"><div class="ring" style="--p:${pc / g * 100}"><b>${pc}</b><small>/${g}</small></div><div class="loyt"><b>${t('{n} of {g} points', { n: pc, g })}</b><span class="mute sm">⭐ ${p}</span><div class="bar"><i style="width:${pc / g * 100}%"></i></div><p class="mute sm">${p >= g ? t('Free desserts earned: {n}. Show this to staff.', { n: Math.floor(p / g) }) : t('1 point for every EGP {n}. {g} points is a free dessert.', { n: S.settings.pointsPer || 30, g })}</p></div></div>`;
+  const p = myPoints(), g = goal(), pc = Math.min(p, g);
+  return `<div class="card loy"><div class="ring" style="--p:${pc / g * 100}"><b>${pc}</b><small>/${g}</small></div><div class="loyt"><b>${t('{n} of {g} points', { n: pc, g })}</b><span class="mute sm">⭐ ${p}</span><div class="bar"><i style="width:${pc / g * 100}%"></i></div><p class="mute sm">${p >= g ? t('Your free dessert is ready. Pick it in your cart.') : t('1 point for every EGP {n}. {g} points is a free dessert.', { n: S.settings.pointsPer || 30, g })}</p></div></div>${db.isSaved() || !live ? '' : `<button class="btn wide google" data-act="savepoints"><b>G</b> ${t('Save your points with Google')}</button>`}`;
 }
 const views = {
   join() {
@@ -80,7 +88,7 @@ const views = {
   menu() {
     const cs = cats(S.place); if (!S.cat || (S.cat !== '★' && !cs.includes(S.cat))) S.cat = cs[0];
     const cm = closedText();
-    return `${cm ? `<div class="card warnbox">${esc(cm)}</div>` : ''}${S.me ? '' : `<div class="joinbar"><div><b>${t('Collect points, earn free dessert')}</b></div><button class="btn primary sm" data-act="go" data-v="join">${t('Join now')}</button></div>`}${tiles('place')}
+    return `${cm ? `<div class="card warnbox">${esc(cm)}</div>` : ''}${S.me ? '' : `<div class="joinbar"><div><b>${t('Collect points, earn free dessert')}</b></div><button class="btn primary sm" data-act="go" data-v="join">${t('Join now')}</button></div>`}${service()}${tiles('place')}
     <input id="q" class="search" type="search" placeholder="${t('Search the whole menu')}" value="${esc(S.q)}" autocomplete="off">
     <div class="chips stick">${S.me ? `<button class="chip ${S.cat === '★' ? 'on' : ''}" data-act="cat" data-c="★">♥ ${t('Favourites')}</button>` : ''}${cs.map(c => { const m = S.menu.find(x => x.cat === c); return `<button class="chip ${S.cat === c ? 'on' : ''}" data-act="cat" data-c="${esc(c)}">${esc(lang === 'ar' && m.catAr ? m.catAr : c)}</button>`; }).join('')}</div><div id="list">${list()}</div>`;
   },
@@ -94,8 +102,9 @@ const views = {
     <div class="card">${L.map(l => `<div class="row2 line"><span>${l.q} × ${esc(l.disp)}</span><b>${money(l.q * l.price)}</b><span class="qty"><button class="btn ghost sm" data-act="dec" data-k="${esc(l.key)}" aria-label="${t('Remove one')}">−</button><button class="btn ghost sm" data-act="inc" data-k="${esc(l.key)}" aria-label="${t('Add one')}">+</button></span></div>`).join('')}</div>
     <div class="card"><label>${t('Your table')}<select id="tb">${tables.map(n => `<option ${String(n) === String(S.table) ? 'selected' : ''}>${n}</option>`).join('')}</select></label><p class="mute sm">${t('Scanned the code on another table? Pick yours, so your food reaches the right seat.')}</p></div>
     <div class="card"><div class="row2"><input id="pc" placeholder="${t('Promo code')}" value="${esc(S.promo)}"><button class="btn" data-act="promo">${t('Apply')}</button></div></div>
+    ${rewardCard()}
     ${gift ? `<div class="card gift"><b>🎁 ${t('Limited reward unlocked')}</b><p class="mute">${t('A free chocolate chip cookie, while it lasts.')}</p><button class="btn ${S.gift ? 'primary' : ''}" data-act="gift">${S.gift ? t('Claimed ✓') : t('Claim')}</button></div>` : ''}
-    <div class="card"><div class="row2"><span>${t('Subtotal')}</span><b>${money(subtotal())}</b></div>${d ? `<div class="row2"><span>${t('Discount')} (${esc(S.promo)})</span><b>−${money(d)}</b></div>` : ''}<div class="row2 big"><span>${t('Total')}</span><b>${money(total())}</b></div><p class="mute sm">${t('Your time estimate appears once the kitchen accepts your order, usually within 2 minutes.')}</p></div>
+    <div class="card"><div class="row2"><span>${t('Subtotal')}</span><b>${money(subtotal())}</b></div>${d ? `<div class="row2"><span>${t('Discount')} (${esc(S.promo)})</span><b>−${money(d)}</b></div>` : ''}${bill().service ? `<div class="row2"><span>${t('Service')} ${S.settings.servicePct}%</span><b>${money(bill().service)}</b></div>` : ''}${bill().tax ? `<div class="row2"><span>${t('Tax')} ${S.settings.taxPct}%</span><b>${money(bill().tax)}</b></div>` : ''}<div class="row2 big"><span>${t('Total')}</span><b>${money(total())}</b></div><p class="mute sm">${t('Your time estimate appears once the kitchen accepts your order, usually within 2 minutes.')}</p></div>
     <div class="seg">${pays.map(p => `<button class="${S.pay === p[0] ? 'on' : ''}" data-act="pay" data-p="${p[0]}">${t(p[2])}</button>`).join('')}</div>
     ${S.pay === 'visa' ? `<div class="card mute sm">${t('Card payments are in test mode. No real money is taken.')}</div>` : ''}
     ${S.pay === 'insta' ? `<div class="card">${v.insta ? `<b>${t('Pay by InstaPay')}</b><p>${/^https?:/.test(v.insta) ? `<a href="${esc(v.insta)}" target="_blank" rel="noopener">${t('Open payment link')}</a>` : `<b class="sel">${esc(v.insta)}</b>`}</p><p class="mute sm">${t('Amount')}: ${money(total())}. ${t('Then tap the button below. Staff will confirm your transfer.')}</p>` : `<p class="mute">${t("The café's InstaPay details will appear here.")}</p>`}</div>` : ''}
@@ -111,7 +120,7 @@ const views = {
     ${o.status === 'Cancelled' ? `<p class="mute sm">${t('Sorry, the staff could not accept this order. Please ask at the counter.')}${o.cancelReason ? ' ' + t('Reason: {r}', { r: t(o.cancelReason) }) : ''}</p>` : ''}
     <p class="mute sm">${o.paid ? t('Payment received') : o.pay === 'visa' ? t('Visa (test mode)') : o.pay === 'insta' ? t('InstaPay, staff will confirm') : t('Pay {n} cash when your food arrives', { n: money(o.total) })}</p></div>
     ${o.status !== 'Cancelled' ? `<div class="card steps">${STATUS.map((s, k) => `<div class="step ${k <= i ? 'done' : ''}"><i>${k < i ? '✓' : k + 1}</i>${t(s)}</div>`).join('')}</div>` : ''}
-    ${o.status === 'Served' ? rating(o) : ''}<button class="btn wide" data-act="go" data-v="menu">${t('Order something else')}</button>`;
+    ${service()}${o.status === 'Served' ? rating(o) : ''}<button class="btn wide" data-act="go" data-v="menu">${t('Order something else')}</button>`;
   },
   orders() {
     const l = S.orders.slice().sort((a, b) => b.createdAt - a.createdAt);
@@ -145,7 +154,7 @@ function optSheet() {
 function modal() {
   if (!S.eye) return '';
   const m = byId(S.eye); if (!m) return '';
-  return `<div class="modal" data-act="closeeye"><div class="sheet"><h2>${esc(nm(m))}</h2><canvas id="c3d"></canvas><p class="mute sm">${t('Drag to rotate. This is a stylized preview of the dish.')}</p><button class="btn primary wide" data-act="closeeye">${t('Close')}</button></div></div>`;
+  return `<div class="modal" data-act="closeeye"><div class="sheet"><h2>${esc(nm(m))}</h2>${m.img ? `<img class="bigphoto" alt="" src="${m.img}">` : `<canvas id="c3d"></canvas><p class="mute sm">${t('Drag to rotate. This is a stylized preview of the dish.')}</p>`}<button class="btn primary wide" data-act="closeeye">${t('Close')}</button></div></div>`;
 }
 
 /* ----------------------------- rendering ----------------------------- */
@@ -187,13 +196,27 @@ const A = {
   rt(e, el) { S.rt = +el.dataset.n; render(); },
   async rate() { if (!S.rt) return toast('Choose a star rating'); await db.rateOrder(S.last, S.rt, S.rcv.trim()); S.rt = 0; S.rcv = ''; },
   async logout() { await db.guestSignOut(); S.me = null; S.orders = live ? [] : S.orders; if (live) location.reload(); else render(); },
+  async savepoints() {
+    try { await db.googleGuest(); } catch (err) { console.warn(err); return toast('Google sign-in did not work'); }
+    if (S.me) { try { await db.saveMe(S.me); } catch (err) { console.warn(err); } }
+    toast('Your points are saved'); setTimeout(() => location.reload(), 900);
+  },
+  async ask(e, el) {
+    const type = el.dataset.k; if (tableProblem() || asked(type)) return;
+    const table = String(S.table);
+    try { await db.addRequest({ id: table + '-' + type, type, table, qrTable: String(S.qrTable), key: S.tkey, uid: S.uid, at: Date.now() }); }
+    catch (err) { console.warn(err); return toast('Could not send. Please ask a member of staff.'); }
+    S.asked[type + table] = Date.now(); toast('Staff notified ✓'); render();
+  },
   async order() {
     const m = closedMsg(); if (m) return toast(closedText());
     const L = lines(); if (!L.length || S.busy) return;
     S.busy = true; render();
-    const o = { id: String(Date.now()), uid: S.uid, name: S.me?.name || '', contact: S.me?.contact || '', table: String(S.table), qrTable: String(S.qrTable), key: S.tkey, pay: S.pay, lines: L.map(l => ({ key: l.key, id: l.id, name: l.name, nameAr: byId(l.id)?.nameAr || '', q: l.q, place: l.place, min: l.min, price: l.price })), subtotal: subtotal(), disc: disc(), promo: promoObj() ? S.promo : '', total: total(), status: 'Received', createdAt: Date.now(), since: Date.now(), ready: 0, eta: 0 };
+    const o = { id: String(Date.now()), uid: S.uid, name: S.me?.name || '', contact: S.me?.contact || '', table: String(S.table), qrTable: String(S.qrTable), key: S.tkey, pay: S.pay, lines: L.map(l => ({ key: l.key, id: l.id, name: l.name, nameAr: byId(l.id)?.nameAr || '', q: l.q, place: l.place, min: l.min, price: l.price })), subtotal: subtotal(), disc: disc(), promo: promoObj() ? S.promo : '', service: bill().service, tax: bill().tax, total: total(), status: 'Received', createdAt: Date.now(), since: Date.now(), ready: 0, eta: 0 };
     if (S.gift && subtotal() >= (S.settings.giftMin || 300)) o.lines.push({ key: 'gift', id: 'gift', name: 'Free cookie (reward)', nameAr: 'كوكيز مجاني (مكافأة)', q: 1, place: 2, min: 1, price: 0 });
-    try { const saved = await db.placeOrder(o); S.last = saved.id; S.late = false; S.cart = {}; S.promo = ''; S.gift = false; S.busy = false; S.hist = []; S.view = 'status'; if (!S.orders.find(x => x.id === saved.id)) S.orders.push(saved); render(); }
+    const rw = rewardItem();
+    if (rw) o.lines.push({ key: 'reward|' + rw.id, id: 'reward', name: 'Free dessert: ' + rw.name, nameAr: 'حلو مجاني: ' + (rw.nameAr || rw.name), q: 1, place: 2, min: rw.min, price: 0 });
+    try { const saved = await db.placeOrder(o); S.last = saved.id; S.late = false; S.cart = {}; S.promo = ''; S.gift = false; S.reward = ''; S.busy = false; S.hist = []; S.view = 'status'; if (!S.orders.find(x => x.id === saved.id)) S.orders.push(saved); render(); }
     catch (err) { console.error(err); S.busy = false; render(); toast(S.settings.tableLock ? 'Could not send the order. Scan the QR code on your table again.' : 'Could not send the order. Check your connection and try again.'); }
   }
 };
@@ -214,6 +237,7 @@ document.addEventListener('submit', async e => {
 document.addEventListener('input', debounce(e => { if (e.target.id === 'q') { S.q = e.target.value; redrawList(); } if (e.target.id === 'rc') S.rcv = e.target.value; }, 90));
 document.addEventListener('change', e => {
   if (e.target.name === 'size' || e.target.id === 'ex') { const m = byId(S.open), sz = document.querySelector('input[name=size]:checked'); $$('.opt').forEach(o => o.classList.toggle('on', o.querySelector('input').checked)); if (m) $('#addbtn').textContent = t('Add to cart') + ' · ' + money(m.price + (sz && +sz.value ? 25 : 0) + ($('#ex').checked ? 20 : 0)); }
+  if (e.target.id === 'rw') { S.reward = e.target.value; render(); }
   if (e.target.id === 'tb') { S.table = e.target.value; render(); }
   if (e.target.id === 'notify') { S.me.offers = e.target.checked; db.saveMe(S.me); }
 });

@@ -4,23 +4,27 @@ import { seedMenu, DEFAULT_SETTINGS } from './seed.js';
 
 // ?demo=1 tries the site with throwaway data. It lasts only for that browser tab, so a real guest can never get stuck in it.
 const forceDemo = (() => { try { localStorage.removeItem('qr-force-demo'); const q = new URLSearchParams(location.search).get('demo'); if (q === '1') sessionStorage.setItem('qr-demo-tab', '1'); if (q === '0') sessionStorage.removeItem('qr-demo-tab'); return sessionStorage.getItem('qr-demo-tab') === '1'; } catch (e) { return false; } })();
-export const demoQuery = forceDemo ? '?demo=1' : '';
+// ?c=name selects one cafe when several share this website. Without it, the first cafe is used.
+export const cafe = (() => { const c = (new URLSearchParams(location.search).get('c') || '').toLowerCase(); return /^[a-z0-9-]{2,30}$/.test(c) ? c : ''; })();
+export const demo = forceDemo;
+const qs = [forceDemo ? 'demo=1' : '', cafe ? 'c=' + cafe : ''].filter(Boolean).join('&');
+export const demoQuery = qs ? '?' + qs : '';
 export const live = !forceDemo && !!(CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId);
 export const db = {};
 const withDefaults = s => ({ ...DEFAULT_SETTINGS, ...(s || {}) });
 
 /* ---------------------------- demo engine ---------------------------- */
 function makeDemo() {
-  const KEY = 'qr3-demo';
+  const KEY = 'qr3-demo' + (cafe ? '-' + cafe : '');
   let st;
   const subs = [];
   const uid = (() => { let u = localStorage.getItem('qr3-uid'); if (!u) { u = 'g' + Math.random().toString(36).slice(2, 10); localStorage.setItem('qr3-uid', u); } return u; })();
-  const fresh = () => ({ menu: seedMenu(), settings: { ...DEFAULT_SETTINGS }, promos: [], orders: [], members: [], admins: [], counter: 100, keys: {}, private: {} });
+  const fresh = () => ({ menu: seedMenu(), settings: { ...DEFAULT_SETTINGS }, promos: [], orders: [], members: [], admins: [], counter: 100, requests: [], cafes: [], keys: {}, private: {} });
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   st = read() || fresh();
   const write = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('demo storage full', e); } bc && bc.postMessage(1); };
-  const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('qr3') : null;
-  const data = { menu: () => st.menu, settings: () => withDefaults(st.settings), promos: () => st.promos, admins: () => st.admins, keys: () => st.keys || {}, private: () => st.private || {}, members: () => st.members, me: () => st.members.find(m => m.uid === uid) || null };
+  const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(KEY) : null;
+  const data = { menu: () => st.menu, settings: () => withDefaults(st.settings), promos: () => st.promos, admins: () => st.admins, keys: () => st.keys || {}, requests: () => st.requests || [], cafes: () => st.cafes || [], private: () => st.private || {}, members: () => st.members, me: () => st.members.find(m => m.uid === uid) || null };
   const mine = () => st.orders.filter(o => o.uid === uid);
   const run = s => s.cb(s.kind === 'orders' ? (s.all ? st.orders : mine()) : data[s.kind]());
   const emit = () => subs.forEach(run);
@@ -41,6 +45,14 @@ function makeDemo() {
     async savePromo(p) { st.promos = st.promos.filter(x => x.code !== p.code).concat(p); commit(); },
     async deletePromo(c) { st.promos = st.promos.filter(x => x.code !== c); commit(); },
     async placeOrder(o) { if (st.settings.tableLock && (st.keys || {})[o.qrTable] !== o.key) throw new Error('table'); st.counter += 1; const x = { ...o, no: st.counter }; st.orders.push(x); commit(); return x; },
+    async addRequest(r) { if (st.settings.tableLock && (st.keys || {})[r.qrTable] !== r.key) throw new Error('table'); st.requests = (st.requests || []).filter(x => x.id !== r.id).concat(r); commit(); },
+    async clearRequest(id) { st.requests = (st.requests || []).filter(x => x.id !== id); commit(); },
+    isSaved() { return false; },
+    async ordersOf(u) { return st.orders.filter(o => o.uid === u); },
+    async addCafe(id, name, email) {
+      const k = 'qr3-demo-' + id; if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ ...fresh(), settings: { ...DEFAULT_SETTINGS, cafeName: name }, admins: [{ email, role: 'owner', name: '' }] }));
+      st.cafes = (st.cafes || []).filter(x => x.id !== id).concat({ id, name, email }); commit();
+    },
     async updateOrder(id, patch) { const o = st.orders.find(x => x.id === id); if (o) Object.assign(o, patch); commit(); },
     async rateOrder(id, rating, comment) { const o = st.orders.find(x => x.id === id && x.uid === uid); if (o) { o.rating = rating; o.comment = comment || ''; } commit(); },
     async saveMe(m) { const i = st.members.findIndex(x => x.uid === uid); const v = { ...m, uid }; if (i < 0) st.members.push(v); else st.members[i] = v; commit(); },
@@ -61,10 +73,12 @@ async function makeLive() {
   const base = 'https://www.gstatic.com/firebasejs/10.14.1/';
   const [A, Au, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
   const app = A.initializeApp(CONFIG.firebase), auth = Au.getAuth(app), fs = F.getFirestore(app);
-  const { doc, collection, onSnapshot, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, runTransaction, query, where, orderBy, limit } = F;
+  const { doc, collection, onSnapshot, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, runTransaction, query, where, orderBy, getDocs } = F;
+  const base_ = cafe ? ['cafes', cafe] : [];
+  const dref = (...p) => doc(fs, ...base_, ...p), cref = p => collection(fs, ...base_, p);
   const clean = o => JSON.parse(JSON.stringify(o));
   const ready = new Promise(res => { const un = Au.onAuthStateChanged(auth, async u => { if (!u) { try { await Au.signInAnonymously(auth); } catch (e) { console.error(e); res(null); } return; } un(); res(u); }); });
-  const colWatch = (path, cb, q) => onSnapshot(q || collection(fs, path), s => cb(s.docs.map(d => d.data())), e => console.warn(path, e.code));
+  const colWatch = (path, cb, q) => onSnapshot(q || cref(path), s => cb(s.docs.map(d => d.data())), e => console.warn(path, e.code));
   const emailOf = () => { const u = auth.currentUser; return u && !u.isAnonymous && u.email ? u.email.toLowerCase() : null; };
   return {
     mode: 'live',
@@ -75,30 +89,43 @@ async function makeLive() {
       if (kind === 'promos') return colWatch('promos', cb);
       if (kind === 'members') return colWatch('members', cb);
       if (kind === 'admins') return colWatch('admins', cb);
+      if (kind === 'cafes') return onSnapshot(collection(fs, 'cafes'), s => cb(s.docs.map(d => d.data())), e => console.warn('cafes', e.code));
+      if (kind === 'requests') return colWatch('requests', cb);
       if (kind === 'keys') return colWatch('tableKeys', l => cb(Object.fromEntries(l.map(x => [x.n, x.k]))));
-      if (kind === 'private') return onSnapshot(doc(fs, 'private', 'owner'), s => cb(s.exists() ? s.data() : {}), e => console.warn(e.code));
-      if (kind === 'settings') return onSnapshot(doc(fs, 'config', 'settings'), s => cb(withDefaults(s.exists() ? s.data() : {})), e => console.warn(e.code));
-      if (kind === 'me') return onSnapshot(doc(fs, 'members', uid), s => cb(s.exists() ? s.data() : null), e => console.warn(e.code));
+      if (kind === 'private') return onSnapshot(dref('private', 'owner'), s => cb(s.exists() ? s.data() : {}), e => console.warn(e.code));
+      if (kind === 'settings') return onSnapshot(dref('config', 'settings'), s => cb(withDefaults(s.exists() ? s.data() : {})), e => console.warn(e.code));
+      if (kind === 'me') return onSnapshot(dref('members', uid), s => cb(s.exists() ? s.data() : null), e => console.warn(e.code));
       if (kind === 'orders') return opts.all
-        ? colWatch('orders', cb, query(collection(fs, 'orders'), orderBy('createdAt', 'desc'), limit(500)))
-        : colWatch('orders', cb, query(collection(fs, 'orders'), where('uid', '==', uid)));
+        ? colWatch('orders', cb, query(cref('orders'), where('createdAt', '>=', Date.now() - 32 * 864e5), orderBy('createdAt', 'desc')))
+        : colWatch('orders', cb, query(cref('orders'), where('uid', '==', uid)));
     },
-    async saveItem(it) { await setDoc(doc(fs, 'menu', it.id), clean(it)); },
-    async deleteItem(id) { await deleteDoc(doc(fs, 'menu', id)); },
-    async seed() { const items = seedMenu(); for (let i = 0; i < items.length; i += 400) { const b = writeBatch(fs); items.slice(i, i + 400).forEach(it => b.set(doc(fs, 'menu', it.id), it)); await b.commit(); } },
-    async saveSettings(p) { await setDoc(doc(fs, 'config', 'settings'), clean(p), { merge: true }); },
-    async savePromo(p) { await setDoc(doc(fs, 'promos', p.code), clean(p)); },
-    async savePrivate(p) { await setDoc(doc(fs, 'private', 'owner'), clean(p), { merge: true }); await setDoc(doc(fs, 'config', 'settings'), { ownerWa: F.deleteField(), ownerMail: F.deleteField() }, { merge: true }); },
-    async saveKeys(k) { const b = writeBatch(fs); Object.entries(k).forEach(([n, v]) => b.set(doc(fs, 'tableKeys', n), { n, k: v })); await b.commit(); },
-    async deletePromo(c) { await deleteDoc(doc(fs, 'promos', c)); },
+    async saveItem(it) { await setDoc(dref('menu', it.id), clean(it)); },
+    async deleteItem(id) { await deleteDoc(dref('menu', id)); },
+    async seed() { const items = seedMenu(); for (let i = 0; i < items.length; i += 400) { const b = writeBatch(fs); items.slice(i, i + 400).forEach(it => b.set(dref('menu', it.id), it)); await b.commit(); } },
+    async saveSettings(p) { await setDoc(dref('config', 'settings'), clean(p), { merge: true }); },
+    async savePromo(p) { await setDoc(dref('promos', p.code), clean(p)); },
+    async savePrivate(p) { await setDoc(dref('private', 'owner'), clean(p), { merge: true }); await setDoc(dref('config', 'settings'), { ownerWa: F.deleteField(), ownerMail: F.deleteField() }, { merge: true }); },
+    async saveKeys(k) { const b = writeBatch(fs); Object.entries(k).forEach(([n, v]) => b.set(dref('tableKeys', n), { n, k: v })); await b.commit(); },
+    async deletePromo(c) { await deleteDoc(dref('promos', c)); },
     async placeOrder(o) {
-      const ref = doc(fs, 'counters', 'orders'); let no;
-      await runTransaction(fs, async tx => { const s = await tx.get(ref), n = s.exists() ? s.data().n + 1 : 1; tx.set(ref, { n }); no = 100 + n; tx.set(doc(fs, 'orders', o.id), clean({ ...o, no })); });
+      const ref = dref('counters', 'orders'); let no;
+      await runTransaction(fs, async tx => { const s = await tx.get(ref), n = s.exists() ? s.data().n + 1 : 1; tx.set(ref, { n }); no = 100 + n; tx.set(dref('orders', o.id), clean({ ...o, no })); });
       return { ...o, no };
     },
-    async updateOrder(id, patch) { await updateDoc(doc(fs, 'orders', id), clean(patch)); },
-    async rateOrder(id, rating, comment) { await updateDoc(doc(fs, 'orders', id), { rating, comment: comment || '' }); },
-    async saveMe(m) { await setDoc(doc(fs, 'members', auth.currentUser.uid), clean({ ...m, uid: auth.currentUser.uid })); },
+    async addRequest(r) { await setDoc(dref('requests', r.id), clean(r)); },
+    async clearRequest(id) { await deleteDoc(dref('requests', id)); },
+    isSaved() { const u = auth.currentUser; return !!u && !u.isAnonymous; },
+    async ordersOf(u) { const s = await getDocs(query(cref('orders'), where('uid', '==', u))); return s.docs.map(d => d.data()); },
+    async addCafe(id, name, email) {
+      const at = Date.now(), b = writeBatch(fs);
+      b.set(doc(fs, 'cafes', id), { id, name, email, createdAt: at });
+      b.set(doc(fs, 'cafes', id, 'admins', email), { email, role: 'owner', name: '', addedAt: at });
+      b.set(doc(fs, 'cafes', id, 'config', 'settings'), { cafeName: name }, { merge: true });
+      await b.commit();
+    },
+    async updateOrder(id, patch) { await updateDoc(dref('orders', id), clean(patch)); },
+    async rateOrder(id, rating, comment) { await updateDoc(dref('orders', id), { rating, comment: comment || '' }); },
+    async saveMe(m) { await setDoc(dref('members', auth.currentUser.uid), clean({ ...m, uid: auth.currentUser.uid })); },
     async googleGuest() {
       const p = new Au.GoogleAuthProvider(), u = auth.currentUser; let r;
       try { r = u && u.isAnonymous ? await Au.linkWithPopup(u, p) : await Au.signInWithPopup(auth, p); }
@@ -110,10 +137,10 @@ async function makeLive() {
       let email = emailOf(); if (!email) return { user: null };
       const u = auth.currentUser, user = { email, name: u.displayName || '' };
       if (!u.emailVerified) { try { await u.reload(); await u.getIdToken(true); } catch (e) { /* offline */ } if (!auth.currentUser.emailVerified) return { user, role: null, unverified: true }; }
-      const s = await getDoc(doc(fs, 'admins', email));
+      const s = await getDoc(dref('admins', email));
       if (s.exists()) return { user, role: s.data().role };
-      const setup = await getDoc(doc(fs, 'setup', 'state'));
-      return { user, role: null, canClaim: !setup.exists() };
+      const setup = await getDoc(dref('setup', 'state'));
+      return { user, role: null, canClaim: !cafe && !setup.exists() };
     },
     async signInStaff(email, pw, create) {
       if (email && pw) {
@@ -126,9 +153,9 @@ async function makeLive() {
     async resendVerify() { await Au.sendEmailVerification(auth.currentUser); },
     async resetPassword(email) { await Au.sendPasswordResetEmail(auth, String(email).trim()); },
     async signOutStaff() { await Au.signOut(auth); },
-    async claimOwner() { const email = emailOf(), b = writeBatch(fs); b.set(doc(fs, 'admins', email), { email, role: 'owner', name: auth.currentUser.displayName || '', addedAt: Date.now() }); b.set(doc(fs, 'setup', 'state'), { owner: email, at: Date.now() }); await b.commit(); },
-    async addAdmin(email, role, name) { email = email.trim().toLowerCase(); await setDoc(doc(fs, 'admins', email), { email, role, name: name || '', addedAt: Date.now() }); },
-    async removeAdmin(email) { await deleteDoc(doc(fs, 'admins', email)); }
+    async claimOwner() { const email = emailOf(), b = writeBatch(fs); b.set(dref('admins', email), { email, role: 'owner', name: auth.currentUser.displayName || '', addedAt: Date.now() }); b.set(dref('setup', 'state'), { owner: email, at: Date.now() }); await b.commit(); },
+    async addAdmin(email, role, name) { email = email.trim().toLowerCase(); await setDoc(dref('admins', email), { email, role, name: name || '', addedAt: Date.now() }); },
+    async removeAdmin(email) { await deleteDoc(dref('admins', email)); }
   };
 }
 

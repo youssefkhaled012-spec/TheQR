@@ -1,15 +1,17 @@
-import { db, init, live, demoQuery } from './db.js';
-import { paidSum, unpaid, checkOrder } from './money.js';
+import { db, init, live, cafe, demoQuery } from './db.js';
+import { paidSum, unpaid, checkOrder, points, hasReward, SIZE_EXTRA, ADDON_EXTRA } from './money.js';
 import { t, lang, setLang, applyDir } from './i18n.js';
-import { $, $$, esc, money, mmss, nm, toast, beep, debounce, loadScript, download, resizeImage, logoSvg, STATUS, num, orderText } from './ui.js';
+import { $, $$, esc, money, mmss, nm, toast, alarm, unlockSound, soundReady, debounce, loadScript, download, resizeImage, logoSvg, STATUS, num, orderText } from './ui.js';
 import { PLACES } from './seed.js';
 import * as K from './kitchen.js';
 
-const A = { unverified: false, authMsg: '', user: null, role: null, canClaim: false, page: 'overview', menu: [], settings: {}, promos: [], orders: [], members: [], admins: [], ready: false, filter: 'Received', range: 'today', edit: null, ticket: null, cancel: null, pay: null, keys: {}, priv: {}, mq: '', mc: null, cq: '', baseUrl: '' };
+const A = { unverified: false, authMsg: '', user: null, role: null, canClaim: false, page: 'overview', menu: [], settings: {}, promos: [], orders: [], members: [], admins: [], ready: false, filter: 'Received', range: 'today', edit: null, ticket: null, cancel: null, requests: [], cafes: [], hist: {}, tbl: null, draft: null, pay: null, keys: {}, priv: {}, mq: '', mc: null, cq: '', baseUrl: '' };
 const root = () => $('#app');
 const ST = () => ({ staff: [1, 2, 1], perStaff: 4, ...A.settings });
-const NAV = [['overview', '📊', 'Overview', 1], ['orders', '🧾', 'Orders', 0], ['kitchen', '👨‍🍳', 'Kitchen screen', 0], ['menu', '📖', 'Menu', 1], ['promos', '🏷️', 'Promos', 1], ['customers', '👥', 'Customers', 1], ['reports', '📈', 'Reports', 1], ['qr', '🔳', 'QR codes', 2], ['settings', '⚙️', 'Settings', 2]];
+const NAV = [['cashier', '💵', 'Cashier', 0], ['tables', '🪑', 'Tables', 0], ['overview', '📊', 'Overview', 1], ['orders', '🧾', 'Orders', 0], ['kitchen', '👨‍🍳', 'Kitchen screen', 0], ['menu', '📖', 'Menu', 1], ['promos', '🏷️', 'Promos', 1], ['customers', '👥', 'Customers', 1], ['reports', '📈', 'Reports', 1], ['qr', '🔳', 'QR codes', 2], ['settings', '⚙️', 'Settings', 2]];
 const AI = {
+  cashier: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+  tables: '<path d="M3 9h18M5 9l-1 11M19 9l1 11M8 9v5h8V9"/>',
   overview: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   kitchen: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1.5-3 4-3 7 0 2 1 3 3 3v8"/>',
@@ -28,11 +30,18 @@ const dayStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0
 const live_ = o => o.status !== 'Cancelled';
 const inRange = (days) => A.orders.filter(o => live_(o) && o.createdAt >= dayStart() - (days - 1) * 864e5);
 const sum = l => paidSum(l);
-const check = o => checkOrder(o, A.menu, A.promos, ST());
+// A guest's full history is loaded only when needed, for points and free desserts.
+function history(uid) {
+  if (!(uid in A.hist)) { A.hist[uid] = null; db.ordersOf(uid).then(l => { A.hist[uid] = l; soft(); }).catch(e => { console.warn(e); delete A.hist[uid]; }); }
+  const m = new Map((A.hist[uid] || []).map(o => [o.id, o])); A.orders.filter(o => o.uid === uid).forEach(o => m.set(o.id, o));
+  return [...m.values()];
+}
+const rewardOk = o => points(history(o.uid).filter(x => x.id !== o.id && x.createdAt < o.createdAt), ST()) >= (ST().rewardAt || 100);
+const check = o => checkOrder(o, A.menu, A.promos, ST(), hasReward(o) ? rewardOk(o) : true);
 const payName = p => t(p === 'visa' ? 'Visa (test mode)' : p === 'insta' ? 'InstaPay' : 'Cash at table');
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => (b % 36).toString(36)).join('');
 const avgPaid = l => { const p = l.filter(o => o.paid); return p.length ? money(sum(p) / p.length) : '-'; };
-const pts = uid => Math.floor(paidSum(A.orders.filter(o => o.uid === uid)) / (A.settings.pointsPer || 30));
+const pts = uid => Math.max(0, points(history(uid), ST()));
 const phoneIntl = p => { let d = String(p).replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); else if (d.startsWith('0')) d = '20' + d.slice(1); return d; };
 const isToday = b => { if (!b) return false; const n = new Date(); return b.slice(5) === String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); };
 const topSellers = (orders, n = 5) => { const c = {}; orders.forEach(o => (o.lines || []).forEach(l => { if (l.id !== 'gift') c[l.name] = (c[l.name] || 0) + l.q; })); return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n); };
@@ -45,6 +54,44 @@ function bars(vals, labels, label) {
 function summaryText() {
   const o = A.orders.filter(x => live_(x) && x.createdAt >= dayStart()), r = o.filter(x => x.rating), avg = r.length ? (r.reduce((a, x) => a + x.rating, 0) / r.length).toFixed(1) : '-';
   return `${A.settings.cafeName || 'QR'} · ${new Date().toLocaleDateString()}\n${t('Orders')}: ${o.length}\n${t('Sales')}: ${money(sum(o))}\n${t('Best sellers')}: ${topSellers(o, 3).map(([n, k]) => n + ' (' + k + ')').join(', ') || '-'}\n${t('Average rating')}: ${avg}`;
+}
+
+/* ------------------------------- tables -------------------------------- */
+// A table stays occupied from its first order until staff close it (old leftovers expire after 18 hours).
+const openOrders = n => A.orders.filter(o => String(o.table) === String(n) && !o.closed && live_(o) && Date.now() - o.createdAt < 18 * 36e5).sort((a, b) => a.createdAt - b.createdAt);
+const reqs = (n, type) => A.requests.filter(r => String(r.table) === String(n) && (!type || r.type === type));
+const due = l => l.filter(unpaid).reduce((a, o) => a + check(o).expected, 0);
+const tableState = n => (reqs(n, 'bill').length ? 'bill' : openOrders(n).length ? 'busy' : 'free');
+const ago = at => mmss(Date.now() - at);
+function requestStrip() {
+  return A.requests.slice().sort((a, b) => a.at - b.at).map(r => `<div class="req-card ${r.type}"><b>${r.type === 'bill' ? '🧾' : '🙋'} ${t('Table')} ${esc(r.table)}</b><span>${t(r.type === 'bill' ? 'wants the bill' : 'is calling a waiter')} · <span data-ago="${r.at}">${ago(r.at)}</span></span><button class="btn sm" data-act="opentable" data-n="${esc(r.table)}">${t('Open table')}</button><button class="btn sm primary" data-act="reqdone" data-id="${esc(r.id)}">${t('Done')}</button></div>`).join('');
+}
+const payload = n => {
+  const L = openOrders(n), c = L.map(check), add = k => c.reduce((a, x) => a + x[k], 0);
+  return { L, sub: add('sub'), disc: add('disc'), service: add('service'), tax: add('tax'), total: L.reduce((a, o, i) => a + (o.paid ? o.paidAmount : c[i].expected), 0), paid: sum(L), due: due(L) };
+};
+function billHtml(n) {
+  const b = payload(n), row = (l, v) => `<div class="row2"><span>${l}</span><b>${v}</b></div>`;
+  return `<div class="billbody"><b>${esc(A.settings.cafeName || 'QR')} · ${t('Table')} ${esc(n)}</b>${b.L.map(o => `<div class="billorder"><div class="mute sm">#${o.no} · ${t(o.status)}${o.paid ? ' · ✓ ' + t('Paid') : ''}</div>${(o.lines || []).map(l => row(l.q + ' × ' + esc(lang === 'ar' && l.nameAr ? l.nameAr : l.name), money(l.price * l.q))).join('')}</div>`).join('')}
+  ${row(t('Subtotal'), money(b.sub))}${b.disc ? row(t('Discount'), '−' + money(b.disc)) : ''}${b.service ? row(t('Service'), money(b.service)) : ''}${b.tax ? row(t('Tax'), money(b.tax)) : ''}<div class="row2 big"><span>${t('Total')}</span><b>${money(b.total)}</b></div>${b.paid ? row(t('Paid'), money(b.paid)) : ''}${b.paid && b.due ? row(t('Left to pay'), money(b.due)) : ''}</div>`;
+}
+function tablePanel() {
+  const n = A.tbl, b = payload(n);
+  if (!b.L.length) return `<div class="card tpanel"><div class="row2"><h3>${t('Table')} ${esc(n)}</h3><button class="btn ghost sm" data-act="closetbl">✕</button></div><p class="mute">${t('This table is free.')}</p></div>`;
+  return `<div class="card tpanel"><div class="row2"><h3>${t('Table bill')}</h3><button class="btn ghost sm" data-act="closetbl">✕</button></div>${billHtml(n)}
+  ${b.due ? `<div class="paybox"><b>${t('Collect {n}', { n: money(b.due) })}</b>${['cash', 'insta', 'visa'].map(m => `<button class="btn" data-act="collecttable" data-m="${m}">${payName(m)}</button>`).join('')}</div>` : ''}
+  <button class="btn wide" data-act="printbill">${t('Print bill')}</button><button class="btn primary wide" data-act="freetable" ${b.due ? 'disabled' : ''}>${t('Close table')}</button>${b.due ? `<p class="mute sm">${t('Collect the money before closing the table.')}</p>` : ''}</div>`;
+}
+
+/* ----------------------------- edit order ------------------------------ */
+function editOrderModal() {
+  $('#modal')?.remove();
+  const d = A.draft, c = check({ ...d, editedBy: A.user.email });
+  const h = document.createElement('div'); h.id = 'modal'; h.className = 'modal';
+  h.innerHTML = `<div class="sheet stack"><h2>${t('Edit order')} #${d.no}</h2>${d.lines.map((l, i) => `<div class="row2"><span>${esc(lang === 'ar' && l.nameAr ? l.nameAr : l.name)}</span><span class="qty"><button class="btn" data-act="eqty" data-i="${i}" data-d="-1">−</button> <b>${l.q}</b> <button class="btn" data-act="eqty" data-i="${i}" data-d="1" ${l.id === 'gift' ? 'disabled' : ''}>+</button></span></div>`).join('') || `<p class="mute">${t('No items left. Cancel the order instead.')}</p>`}
+  <label>${t('Add item')}<select id="eadd"><option value="">…</option>${A.menu.filter(m => !m.sold).map(m => `<option value="${m.id}">${esc(nm(m))} · ${money(m.price)}</option>`).join('')}</select></label>
+  <div class="row2 big"><span>${t('New total')}</span><b>${money(c.expected)}</b></div><div class="acts"><button class="btn primary" data-act="esave" ${d.lines.length ? '' : 'disabled'}>${t('Save')}</button><button class="btn ghost" data-act="closemodal">${t('Cancel')}</button></div></div>`;
+  document.body.append(h);
 }
 
 /* ------------------------------ auth gate ------------------------------ */
@@ -65,6 +112,15 @@ function gate() {
 
 /* -------------------------------- pages -------------------------------- */
 const pages = {
+  cashier() {
+    const col = (st, title) => { const L = A.orders.filter(o => o.status === st).sort((a, b) => a.since - b.since); return `<section class="col"><h2>${t(title)} <span class="count">${L.length}</span></h2>${L.map(ocard).join('') || `<p class="mute center">—</p>`}</section>`; };
+    const quiet = A.sound !== false && !soundReady();
+    return `${quiet ? `<button class="btn wide soundon" data-act="soundon">🔔 ${t('Tap once to turn on the order alarm')}</button>` : ''}${ST().paused ? `<div class="banner">${t('Ordering is paused')} <button class="btn sm" data-act="pause">${t('Resume ordering')}</button></div>` : ''}<div class="reqs">${requestStrip()}</div><div class="board">${col('Received', 'New')}${col('Preparing', 'Cooking')}${col('On its way', 'Ready')}</div>`;
+  },
+  tables() {
+    const n = +A.settings.tables || 20, label = { free: 'Free', busy: 'Occupied', bill: 'Wants the bill' };
+    return `<div class="reqs">${requestStrip()}</div><div class="tlayout ${A.tbl ? 'open' : ''}"><div class="tmap">${Array.from({ length: n }, (_, i) => { const k = i + 1, s = tableState(k), d = due(openOrders(k)); return `<button class="tcell ${s} ${String(A.tbl) === String(k) ? 'sel' : ''}" data-act="opentable" data-n="${k}"><b>${k}</b><span>${t(label[s])}</span>${d ? `<em>${money(d)}</em>` : ''}${reqs(k, 'waiter').length ? '<i>🙋</i>' : ''}</button>`; }).join('')}</div>${A.tbl ? tablePanel() : ''}</div>`;
+  },
   overview() {
     const today = A.orders.filter(o => live_(o) && o.createdAt >= dayStart()), waiting = A.orders.filter(o => o.status === 'Received').length;
     const hrs = Array.from({ length: 24 }, (_, h) => sum(today.filter(o => new Date(o.createdAt).getHours() === h))), h0 = 6;
@@ -123,9 +179,10 @@ const pages = {
     const ck = (n, l, on) => `<label class="check"><input type="checkbox" name="${n}" ${on ? 'checked' : ''}> ${t(l)}</label>`;
     const f = (n, l, val, type = 'text', extra = '') => `<label>${t(l)}<input name="${n}" type="${type}" value="${esc(val ?? '')}" ${extra}></label>`;
     return `<form class="card stack" data-form="biz"><h3>${t('Business')}</h3>${f('cafeName', 'Café name', v.cafeName)}${f('insta', 'InstaPay address or payment link', v.insta)}${ck('payVisa', 'Visa', v.payVisa !== false)}${ck('payInsta', 'InstaPay', v.payInsta !== false)}${ck('payCash', 'Cash at table', v.payCash !== false)}${f('ownerWa', 'Owner WhatsApp number (with country code)', A.priv.ownerWa ?? v.ownerWa)}${f('ownerMail', 'Owner email', A.priv.ownerMail ?? v.ownerMail, 'email')}<button class="btn primary">${t('Save settings')}</button></form>
-    <form class="card stack" data-form="ord"><h3>${t('Ordering')}</h3>${f('tables', 'Number of tables', v.tables, 'number', 'min=1')}${f('maxOrder', 'Maximum items per order', v.maxOrder, 'number', 'min=1')}${f('giftMin', 'Free cookie reward above (EGP)', v.giftMin, 'number', 'min=0')}${ck('paused', 'Pause ordering', v.paused)}${ck('hoursOn', 'Enforce opening hours', v.hoursOn)}${f('openFrom', 'Opens at', v.openFrom, 'time')}${f('openTo', 'Closes at', v.openTo, 'time')}<button class="btn primary">${t('Save settings')}</button></form>
+    <form class="card stack" data-form="ord"><h3>${t('Ordering')}</h3>${f('servicePct', 'Service charge (%)', v.servicePct || 0, 'number', 'min=0 max=30 step=any')}${f('taxPct', 'Tax (%)', v.taxPct || 0, 'number', 'min=0 max=30 step=any')}${f('tables', 'Number of tables', v.tables, 'number', 'min=1')}${f('maxOrder', 'Maximum items per order', v.maxOrder, 'number', 'min=1')}${f('giftMin', 'Free cookie reward above (EGP)', v.giftMin, 'number', 'min=0')}${ck('paused', 'Pause ordering', v.paused)}${ck('hoursOn', 'Enforce opening hours', v.hoursOn)}${f('openFrom', 'Opens at', v.openFrom, 'time')}${f('openTo', 'Closes at', v.openTo, 'time')}<button class="btn primary">${t('Save settings')}</button></form>
     <form class="card stack" data-form="kit"><h3>${t('Kitchen staff')}</h3>${f('s0', 'Staff on drinks', v.staff[0], 'number', 'min=1')}${f('s1', 'Staff in the kitchen', v.staff[1], 'number', 'min=1')}${f('s2', 'Staff on desserts', v.staff[2], 'number', 'min=1')}${f('perStaff', 'Orders each person can handle at once', v.perStaff, 'number', 'min=1')}<p class="mute sm">${t('Estimates use how long each dish takes, how many orders are cooking now, and how many staff you have. An order can only be accepted while there is room.')}</p><button class="btn primary">${t('Save settings')}</button></form>
     <form class="card stack" data-form="loy"><h3>${t('Loyalty')}</h3>${f('pointsPer', 'EGP per point', v.pointsPer, 'number', 'min=1')}${f('rewardAt', 'Points for a free dessert', v.rewardAt, 'number', 'min=1')}<button class="btn primary">${t('Save settings')}</button></form>
+    ${owner && !cafe ? `<div class="card"><h3>${t('Other cafés')}</h3><p class="mute sm">${t('Each café gets its own menu, orders, team and table codes on this same website.')}</p>${A.cafes.map(c => `<div class="row2"><span><b>${esc(c.name)}</b> <span class="mute sm">${esc(c.email)}</span></span><span><a class="btn sm" href="./?${live ? '' : 'demo=1&'}c=${esc(c.id)}" target="_blank" rel="noopener">${t('Dashboard')}</a> <a class="btn ghost sm" href="../?${live ? '' : 'demo=1&'}c=${esc(c.id)}" target="_blank" rel="noopener">${t('Customer app')}</a></span></div>`).join('')}<form data-form="cafe" class="grid-form"><input name="name" placeholder="${t('Café name')}" required><input name="code" placeholder="${t('Short code, for example joes')}" pattern="[a-z0-9-]{2,30}" required><input name="email" type="email" placeholder="${t('Owner email')}" required><button class="btn primary">${t('Add café')}</button></form></div>` : ''}
     ${owner ? `<div class="card"><h3>${t('Team')}</h3><p class="mute sm">${t('Everyone signs in with their own email. Owners see everything. Managers run the cafe but cannot change settings or the team. Cashiers see only orders and the kitchen screen.')}</p>${A.admins.map(a => `<div class="row2"><span><b>${esc(a.email)}</b> <span class="badge">${roleName(a.role)}</span></span>${a.email === A.user.email ? '' : `<button class="btn ghost sm" data-act="rmadmin" data-e="${esc(a.email)}">${t('Remove')}</button>`}</div>`).join('')}<form data-form="admin" class="grid-form"><input name="email" type="email" placeholder="Gmail" required><select name="role"><option value="cashier">${t('Cashier')}</option><option value="manager">${t('Manager')}</option><option value="owner">${t('Owner')}</option></select><button class="btn primary">${t('Add person')}</button></form></div>` : ''}`;
   }
 };
@@ -142,6 +199,7 @@ function clock(o) {
   return o.status === 'Received' ? `<span data-since="${o.since}">${t('Waiting')} ${mmss(Date.now() - o.since)}</span>` : `<span data-ready="${o.ready}">${t('Ready in {n}', { n: mmss(o.ready - Date.now()) })}</span>`;
 }
 function tick() {
+  $$('[data-ago]').forEach(e => { e.textContent = mmss(Date.now() - +e.dataset.ago); });
   $$('[data-since]').forEach(e => { e.textContent = t('Waiting') + ' ' + mmss(Date.now() - +e.dataset.since); });
   $$('[data-ready]').forEach(e => { e.textContent = t('Ready in {n}', { n: mmss(+e.dataset.ready - Date.now()) }); });
 }
@@ -159,7 +217,7 @@ function ocard(o) {
   return `<div class="ocard ${o.status === 'Received' ? (late ? 'late' : 'new') : ''}"><div class="row2"><b>#${o.no} · ${t('Table')} ${esc(o.table)}</b><span class="${late ? 'warn' : 'mute'}">${o.status === 'Received' || o.status === 'Preparing' ? clock(o) : t(o.status)}</span></div>${o.qrTable && o.qrTable !== o.table ? `<div class="warn sm">${t('Guest moved from table {n}', { n: esc(o.qrTable) })}</div>` : ''}
   <ul>${(o.lines || []).map(l => `<li>${l.q} × ${esc(lang === 'ar' && l.nameAr ? l.nameAr : l.name)}</li>`).join('')}</ul>
   <div class="row2 sm"><span class="badge">${o.pay === 'visa' ? t('Visa (test mode)') : o.pay === 'insta' ? t('check InstaPay transfer') : t('cash, bring the bill')}</span><b>${money(o.total)}</b></div>${check(o).mismatch ? `<div class="pricewarn" role="alert">${t('Price does not match the menu. Correct total: {n}', { n: money(check(o).expected) })}</div>` : ''}${o.cancelReason ? `<div class="mute sm">${t('Reason: {r}', { r: t(o.cancelReason) })}</div>` : ''}${o.name ? `<div class="mute sm">${esc(o.name)}</div>` : ''}
-  <div class="acts">${act}<button class="btn sm" data-act="ticket" data-id="${o.id}">${t('Kitchen ticket')}</button>${canc && A.cancel !== o.id ? `<button class="btn ghost sm" data-act="cancel" data-id="${o.id}">${t('Cancel order')}</button>` : ''}</div>
+  <div class="acts">${act}${canc && !o.paid ? `<button class="btn sm" data-act="editorder" data-id="${o.id}">${t('Edit order')}</button>` : ''}<button class="btn sm" data-act="ticket" data-id="${o.id}">${t('Kitchen ticket')}</button>${canc && A.cancel !== o.id ? `<button class="btn ghost sm" data-act="cancel" data-id="${o.id}">${t('Cancel order')}</button>` : ''}</div>
   ${canc && A.cancel === o.id ? `<div class="paybox"><b>${t('Why cancel?')}</b>${REASONS.map(r => `<button class="btn sm danger" data-act="cancel2" data-id="${o.id}" data-r="${r}">${t(r)}</button>`).join('')}<button class="btn ghost sm" data-act="cancelclose">✕</button></div>` : ''}
   ${payBox(o)}
   ${A.ticket === o.id ? `<div class="rcpt"><b>#${o.no} · ${t('Table')} ${esc(o.table)}</b><br>${(o.lines || []).map(l => '• ' + l.q + ' × ' + esc(l.name)).join('<br>')}<br>${o.pay === 'cash' ? t('CASH: bring the bill,') + ' ' + money(o.total) : o.pay === 'insta' ? t('INSTAPAY: confirm transfer') : t('VISA (TEST MODE)')}<br>${new Date(o.createdAt).toLocaleTimeString()}<br><button class="btn sm" data-act="printticket">${t('Print')}</button></div>` : ''}</div>`;
@@ -168,8 +226,9 @@ function ocard(o) {
 /* ---------------------------- shell & render ---------------------------- */
 function shell() {
   const items = allowed(), title = (items.find(n => n[0] === A.page) || items[0]);
-  const navHtml = items.map(n => `<button class="${A.page === n[0] ? 'on' : ''}" data-act="page" data-p="${n[0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${AI[n[0]]}</svg><em>${t(n[2])}</em>${n[0] === 'orders' && A.orders.filter(o => o.status === 'Received').length ? `<i class="dot">${A.orders.filter(o => o.status === 'Received').length}</i>` : ''}</button>`).join('');
-  return `<div class="shell"><aside class="side"><div class="brand">${logoSvg(30, true)}<b>${esc(A.settings.cafeName || 'QR')}</b></div><nav>${navHtml}</nav><div class="me"><div class="mute sm">${esc(A.user.email)}</div><span class="badge">${roleName(A.role)}</span><button class="btn ghost sm" data-act="signout">${t('Sign out')}</button></div></aside>
+  const badge = { orders: A.orders.filter(o => o.status === 'Received').length, cashier: A.orders.filter(o => o.status === 'Received').length, tables: A.requests.length };
+  const navHtml = items.map(n => `<button class="${A.page === n[0] ? 'on' : ''}" data-act="page" data-p="${n[0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${AI[n[0]]}</svg><em>${t(n[2])}</em>${badge[n[0]] ? `<i class="dot">${badge[n[0]]}</i>` : ''}</button>`).join('');
+  return `<div class="shell ${title[0] === 'cashier' ? 'focus' : ''}"><aside class="side"><div class="brand">${logoSvg(30, true)}<b>${esc(A.settings.cafeName || 'QR')}</b></div><nav>${navHtml}</nav><div class="me"><div class="mute sm">${esc(A.user.email)}</div><span class="badge">${roleName(A.role)}</span><button class="btn ghost sm" data-act="signout">${t('Sign out')}</button></div></aside>
   <div class="main"><header class="topbar"><h1>${t(title[2])}</h1><div class="top-r">${live ? '' : `<span class="pill">${t('Demo mode')}</span>`}<button class="btn sm" data-act="sound">${A.sound === false ? '🔕' : '🔔'}</button><button class="btn ghost sm" data-act="lang">${lang === 'ar' ? 'English' : 'العربية'}</button><a class="btn ghost sm" href="../${demoQuery}" target="_blank" rel="noopener">${t('Customer app')}</a></div></header><div id="page" class="content">${pages[title[0]]()}</div></div><nav class="mnav">${navHtml}</nav></div>`;
 }
 function render() {
@@ -177,12 +236,12 @@ function render() {
   if (!A.ready) return;
   if (!A.user || !A.role) { root().innerHTML = gate(); return; }
   if (!allowed().find(n => n[0] === A.page)) A.page = allowed()[0][0];
-  const keep = ['.mnav', '.tabs.scroll'].map(q => [q, $(q)?.scrollLeft || 0]);
+  const keep = ['.mnav', '.tabs.scroll', '.board'].map(q => [q, $(q)?.scrollLeft || 0]);
   root().innerHTML = shell();
   keep.forEach(([q, x]) => { const el = $(q); if (el && x) el.scrollLeft = x; });
   afterRender();
 }
-const tableUrl = n => (A.baseUrl || '').replace(/#.*$/, '') + demoQuery + '#table-' + n + (A.settings.tableLock && A.keys[n] ? '-' + A.keys[n] : '');
+const tableUrl = n => (A.baseUrl || '').replace(/[?#].*$/, '') + demoQuery + '#table-' + n + (A.settings.tableLock && A.keys[n] ? '-' + A.keys[n] : '');
 function afterRender() {
   if (A.page === 'qr') {
     const box = $$('.qrbox'); if (!box.length) return;
@@ -190,7 +249,7 @@ function afterRender() {
   }
 }
 const typing = () => { const a = document.activeElement; return a && a.matches && a.matches('input,select,textarea') && $('#page') && $('#page').contains(a); };
-function soft() { if (!A.ready || !A.user || !A.role) return; if (typing() && !['orders', 'kitchen', 'overview'].includes(A.page)) return; if (typing()) return; render(); }
+function soft() { if (!A.ready || !A.user || !A.role) return; if (typing() && !['cashier', 'tables', 'orders', 'kitchen', 'overview'].includes(A.page)) return; if (typing()) return; render(); }
 
 /* ------------------------------ data wiring ------------------------------ */
 let unsubs = [], seen = null;
@@ -198,10 +257,13 @@ function subscribe() {
   unsubs.forEach(u => u && u()); unsubs = [];
   const w = (k, cb, o) => unsubs.push(db.watch(k, cb, o));
   w('menu', l => { A.menu = l; soft(); }); w('settings', s => { A.settings = s; soft(); }); w('promos', l => { A.promos = l; soft(); });
-  w('orders', l => { A.orders = l; const ids = new Set(l.map(o => o.id)); if (seen) { const fresh = l.filter(o => !seen.has(o.id) && o.status === 'Received'); if (fresh.length) { if (A.sound !== false) beep(); toast('New order #{n}', { n: fresh[0].no }); } } seen = ids; soft(); }, { all: true });
+  w('orders', l => { A.orders = l; const ids = new Set(l.map(o => o.id)); if (seen) { const fresh = l.filter(o => !seen.has(o.id) && o.status === 'Received'); if (fresh.length) { if (A.sound !== false) alarm(); toast('New order #{n}', { n: fresh[0].no }); } } seen = ids; soft(); }, { all: true });
+  let seenReq = null;
+  w('requests', l => { A.requests = l; if (seenReq && l.some(r => !seenReq.has(r.id + r.at)) && A.sound !== false) alarm(); seenReq = new Set(l.map(r => r.id + r.at)); soft(); });
   if (rank() >= 1) w('members', l => { A.members = l; soft(); });
   if (rank() >= 1) w('private', p => { A.priv = p; soft(); });
   if (rank() >= 2) w('keys', k => { A.keys = k; soft(); });
+  if (A.role === 'owner' && !cafe) w('cafes', l => { A.cafes = l; soft(); });
   if (A.role === 'owner') w('admins', l => { A.admins = l; soft(); });
 }
 async function refreshAuth() {
@@ -213,6 +275,33 @@ async function refreshAuth() {
 /* -------------------------------- events -------------------------------- */
 const save = (id, patch) => { const m = A.menu.find(x => x.id === id); if (m) db.saveItem({ ...m, ...patch }); };
 const ACT = {
+  soundon() { unlockSound(); setTimeout(() => { alarm(); render(); }, 60); },
+  opentable(e, el) { A.tbl = el.dataset.n; A.page = 'tables'; render(); },
+  closetbl() { A.tbl = null; render(); },
+  async reqdone(e, el) { await db.clearRequest(el.dataset.id); },
+  async collecttable(e, el) {
+    for (const o of openOrders(A.tbl).filter(unpaid)) await db.updateOrder(o.id, { paid: true, paidAmount: check(o).expected, paidMethod: el.dataset.m, paidAt: Date.now(), paidBy: A.user.email });
+    for (const r of reqs(A.tbl, 'bill')) await db.clearRequest(r.id);
+    toast('Payment recorded');
+  },
+  async freetable() {
+    const L = openOrders(A.tbl); if (due(L)) return;
+    if (L.some(o => o.status !== 'Served') && !confirmAsk(t('Some items are not served yet. Close the table anyway?'))) return;
+    const n = A.tbl; A.tbl = null;
+    for (const o of L) await db.updateOrder(o.id, { closed: true });
+    for (const r of reqs(n)) await db.clearRequest(r.id);
+    toast('Table closed'); render();
+  },
+  printbill() { printHtml(billHtml(A.tbl)); },
+  editorder(e, el) { const o = A.orders.find(x => x.id === el.dataset.id); if (!o || o.paid) return; A.draft = { ...o, lines: o.lines.map(l => ({ ...l })) }; editOrderModal(); },
+  eqty(e, el) { const l = A.draft.lines[+el.dataset.i]; l.q += +el.dataset.d; if (l.q < 1) A.draft.lines.splice(+el.dataset.i, 1); editOrderModal(); },
+  async esave() {
+    const d = A.draft, o = A.orders.find(x => x.id === d.id);
+    if (!o || o.paid || !d.lines.length) return;
+    const c = check({ ...d, editedBy: A.user.email });
+    await db.updateOrder(d.id, { lines: d.lines, subtotal: c.sub, disc: c.disc, service: c.service, tax: c.tax, total: c.expected, editedBy: A.user.email, editedAt: Date.now() });
+    ACT.closemodal(); toast('Order updated');
+  },
   lang() { setLang(lang === 'ar' ? 'en' : 'ar'); render(); },
   sound() { A.sound = A.sound === false ? true : false; render(); },
   page(e, el) { A.page = el.dataset.p; render(); window.scrollTo(0, 0); },
@@ -232,7 +321,7 @@ const ACT = {
   paymenu(e, el) { A.pay = el.dataset.id; render(); },
   payclose() { A.pay = null; render(); },
   async collect(e, el) { const o = A.orders.find(x => x.id === el.dataset.id); if (!o || o.paid) return; A.pay = null; await db.updateOrder(o.id, { paid: true, paidAmount: check(o).expected, paidMethod: el.dataset.m, paidAt: Date.now(), paidBy: A.user.email }); toast('Payment recorded'); },
-  printticket(e, el) { const box = document.createElement('div'); box.id = 'printbox'; box.innerHTML = el.closest('.rcpt').innerHTML; box.querySelector('button')?.remove(); document.body.append(box); document.body.classList.add('printing-ticket'); const done = () => { box.remove(); document.body.classList.remove('printing-ticket'); }; window.addEventListener('afterprint', done, { once: true }); window.print(); },
+  printticket(e, el) { const c = el.closest('.rcpt').cloneNode(true); c.querySelector('button')?.remove(); printHtml(c.innerHTML); },
   ticket(e, el) { A.ticket = A.ticket === el.dataset.id ? null : el.dataset.id; render(); },
   async pause() { await db.saveSettings({ paused: !ST().paused }); },
   newitem() { A.edit = { id: 'm' + Date.now(), place: 0, cat: '', name: '', nameAr: '', price: 0, min: 5, desc: '', descAr: '', icon: '🍽️', sold: false, order: Date.now(), isNew: true }; modal(); },
@@ -255,10 +344,15 @@ const ACT = {
     await db.saveSettings({ tableLock: on });
   },
   async rmadmin(e, el) { if (confirmAsk(t('Remove {n}?', { n: el.dataset.e }))) await db.removeAdmin(el.dataset.e); },
-  closemodal() { A.edit = null; $('#modal')?.remove(); },
+  closemodal() { A.edit = null; A.draft = null; $('#modal')?.remove(); },
   async photo() { $('#ph').click(); },
   nophoto() { A.edit.img = ''; $('#pv').innerHTML = `<span>${A.edit.icon || '🍽️'}</span>`; }
 };
+function printHtml(html) {
+  $('#printbox')?.remove();
+  const box = document.createElement('div'); box.id = 'printbox'; box.innerHTML = html; document.body.append(box); document.body.classList.add('printing-ticket');
+  window.addEventListener('afterprint', () => { box.remove(); document.body.classList.remove('printing-ticket'); }, { once: true }); window.print();
+}
 const confirmAsk = m => (typeof window.confirm === 'function' ? window.confirm(m) : true);
 function modal() {
   const m = A.edit, cs = [...new Set(A.menu.map(x => x.cat))];
@@ -271,6 +365,7 @@ function modal() {
   <div class="acts"><button class="btn primary">${t('Save')}</button><button type="button" class="btn ghost" data-act="closemodal">${t('Cancel')}</button></div></form>`;
   document.body.append(h);
 }
+document.addEventListener('click', unlockSound, { capture: true });
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (!el) return; if (el.id === 'modal' ) return; const f = ACT[el.dataset.act]; if (f) f(e, el); });
 async function login(email, pw, create) {
   try { A.authMsg = ''; await db.signInStaff(email, pw, create); await refreshAuth(); }
@@ -284,10 +379,19 @@ document.addEventListener('submit', async e => {
     if (f === 'biz') await db.saveSettings({ cafeName: d.cafeName.trim() || 'QR', insta: d.insta.trim(), payVisa: has('payVisa'), payInsta: has('payInsta'), payCash: has('payCash') });
     if (f === 'biz') await db.savePrivate({ ownerWa: d.ownerWa.trim(), ownerMail: d.ownerMail.trim() });
     if (f === 'ord' && A.settings.tableLock) { const miss = {}; for (let n = 1; n <= Math.max(1, +d.tables || 1); n++) if (!A.keys[n]) miss[n] = newKey(); await db.saveKeys(miss); }
+    if (f === 'ord') {
+      // Orders placed before a rate change keep the rates they were quoted.
+      const sp = Math.min(30, Math.max(0, +d.servicePct || 0)), tp = Math.min(30, Math.max(0, +d.taxPct || 0)), v = ST();
+      if (sp !== (+v.servicePct || 0) || tp !== (+v.taxPct || 0)) await db.saveSettings({ servicePct: sp, taxPct: tp, oldServicePct: +v.servicePct || 0, oldTaxPct: +v.taxPct || 0, feesSince: Date.now() });
+    }
     if (f === 'ord') await db.saveSettings({ tables: Math.max(1, +d.tables || 1), maxOrder: Math.max(1, +d.maxOrder || 1), giftMin: Math.max(0, +d.giftMin || 0), paused: has('paused'), hoursOn: has('hoursOn'), openFrom: d.openFrom, openTo: d.openTo });
     if (f === 'kit') await db.saveSettings({ staff: [Math.max(1, +d.s0 || 1), Math.max(1, +d.s1 || 1), Math.max(1, +d.s2 || 1)], perStaff: Math.max(1, +d.perStaff || 1) });
     if (f === 'loy') await db.saveSettings({ pointsPer: Math.max(1, +d.pointsPer || 30), rewardAt: Math.max(1, +d.rewardAt || 100) });
     if (f === 'promo') { const code = d.code.trim().toUpperCase(); if (A.promos.some(p => p.code === code)) return toast('That code already exists'); await db.savePromo({ code, type: d.type, value: +d.value, on: true, until: d.until ? new Date(d.until + 'T23:59:59').getTime() : 0 }); e.target.reset(); }
+    if (f === 'cafe') {
+      const code = d.code.trim().toLowerCase(); if (A.cafes.some(c => c.id === code)) return toast('That code already exists');
+      await db.addCafe(code, d.name.trim(), d.email.trim().toLowerCase()); e.target.reset();
+    }
     if (f === 'admin') { await db.addAdmin(d.email, d.role, ''); e.target.reset(); }
     if (f === 'item') { const m = { ...A.edit, name: d.name.trim(), nameAr: d.nameAr.trim(), cat: d.cat.trim(), place: +d.place, price: +d.price, min: Math.max(1, +d.min), desc: d.desc.trim(), descAr: d.descAr.trim() }; const sib = A.menu.find(x => x.cat === m.cat && x.catAr); if (sib) m.catAr = sib.catAr; delete m.isNew; if (!m.img) delete m.img; await db.saveItem(m); ACT.closemodal(); }
     toast('Settings saved');
@@ -296,6 +400,11 @@ document.addEventListener('submit', async e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.f) { const v = +el.value; if (el.dataset.f === 'price' && v >= 0) save(el.dataset.id, { price: v }); if (el.dataset.f === 'min' && v >= 1) save(el.dataset.id, { min: v }); toast('Saved'); }
+  if (el.id === 'eadd' && el.value) {
+    const m = A.menu.find(x => x.id === el.value), key = m.id + '|0|0', have = A.draft.lines.find(l => l.key === key);
+    if (have) have.q += 1; else A.draft.lines.push({ key, id: m.id, name: m.name, nameAr: m.nameAr || '', q: 1, place: m.place, min: m.min, price: m.price });
+    editOrderModal();
+  }
   if (el.id === 'mc') { A.mc = el.value; $('#mtable').innerHTML = menuRows(); }
   if (el.id === 'base') { A.baseUrl = el.value.trim(); render(); }
   if (el.id === 'ph' && el.files[0]) { try { A.edit.img = await resizeImage(el.files[0]); $('#pv').innerHTML = `<img alt="" src="${A.edit.img}">`; } catch (err) { toast('Could not read that image'); } }
@@ -310,9 +419,12 @@ async function boot() {
   A.baseUrl = location.origin + location.pathname.replace(/admin\/?(index\.html)?$/, '');
   applyDir(); await init();
   A.ready = true; await refreshAuth();
-  let lateSeen = '';
+  let lateSeen = '', beat = 0;
   setInterval(() => {
-    if (!A.user || !A.role || !['orders', 'kitchen'].includes(A.page)) return;
+    if (!A.user || !A.role) return;
+    // The alarm repeats until every new order is accepted and every table call is answered.
+    if (++beat % 6 === 0 && A.sound !== false && (A.requests.length || A.orders.some(o => o.status === 'Received'))) alarm();
+    if (!['cashier', 'tables', 'orders', 'kitchen'].includes(A.page)) return;
     tick();
     const late = A.orders.filter(o => o.status === 'Received' && Date.now() - o.since > 120000).map(o => o.id).join();
     if (late !== lateSeen && !typing() && !$('#modal')) { lateSeen = late; render(); }
