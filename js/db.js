@@ -2,8 +2,9 @@
 import { CONFIG } from './config.js';
 import { seedMenu, DEFAULT_SETTINGS } from './seed.js';
 
-// Open any page with ?demo=1 to try the whole site in demo mode (data stays in that browser, nothing touches the real database). ?demo=0 switches it off.
-const forceDemo = (() => { try { const q = new URLSearchParams(location.search).get('demo'); if (q === '1') localStorage.setItem('qr-force-demo', '1'); if (q === '0') localStorage.removeItem('qr-force-demo'); return localStorage.getItem('qr-force-demo') === '1'; } catch (e) { return false; } })();
+// ?demo=1 tries the site with throwaway data. It lasts only for that browser tab, so a real guest can never get stuck in it.
+const forceDemo = (() => { try { localStorage.removeItem('qr-force-demo'); const q = new URLSearchParams(location.search).get('demo'); if (q === '1') sessionStorage.setItem('qr-demo-tab', '1'); if (q === '0') sessionStorage.removeItem('qr-demo-tab'); return sessionStorage.getItem('qr-demo-tab') === '1'; } catch (e) { return false; } })();
+export const demoQuery = forceDemo ? '?demo=1' : '';
 export const live = !forceDemo && !!(CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId);
 export const db = {};
 const withDefaults = s => ({ ...DEFAULT_SETTINGS, ...(s || {}) });
@@ -14,12 +15,12 @@ function makeDemo() {
   let st;
   const subs = [];
   const uid = (() => { let u = localStorage.getItem('qr3-uid'); if (!u) { u = 'g' + Math.random().toString(36).slice(2, 10); localStorage.setItem('qr3-uid', u); } return u; })();
-  const fresh = () => ({ menu: seedMenu(), settings: { ...DEFAULT_SETTINGS }, promos: [], orders: [], members: [], admins: [], counter: 100 });
+  const fresh = () => ({ menu: seedMenu(), settings: { ...DEFAULT_SETTINGS }, promos: [], orders: [], members: [], admins: [], counter: 100, keys: {}, private: {} });
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   st = read() || fresh();
   const write = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('demo storage full', e); } bc && bc.postMessage(1); };
   const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('qr3') : null;
-  const data = { menu: () => st.menu, settings: () => withDefaults(st.settings), promos: () => st.promos, admins: () => st.admins, members: () => st.members, me: () => st.members.find(m => m.uid === uid) || null };
+  const data = { menu: () => st.menu, settings: () => withDefaults(st.settings), promos: () => st.promos, admins: () => st.admins, keys: () => st.keys || {}, private: () => st.private || {}, members: () => st.members, me: () => st.members.find(m => m.uid === uid) || null };
   const mine = () => st.orders.filter(o => o.uid === uid);
   const run = s => s.cb(s.kind === 'orders' ? (s.all ? st.orders : mine()) : data[s.kind]());
   const emit = () => subs.forEach(run);
@@ -35,9 +36,11 @@ function makeDemo() {
     async deleteItem(id) { st.menu = st.menu.filter(m => m.id !== id); commit(); },
     async seed() { st.menu = seedMenu(); commit(); },
     async saveSettings(p) { st.settings = { ...st.settings, ...p }; commit(); },
+    async savePrivate(p) { st.private = { ...st.private, ...p }; delete st.settings.ownerWa; delete st.settings.ownerMail; commit(); },
+    async saveKeys(k) { st.keys = { ...(st.keys || {}), ...k }; commit(); },
     async savePromo(p) { st.promos = st.promos.filter(x => x.code !== p.code).concat(p); commit(); },
     async deletePromo(c) { st.promos = st.promos.filter(x => x.code !== c); commit(); },
-    async placeOrder(o) { st.counter += 1; const x = { ...o, no: st.counter }; st.orders.push(x); commit(); return x; },
+    async placeOrder(o) { if (st.settings.tableLock && (st.keys || {})[o.qrTable] !== o.key) throw new Error('table'); st.counter += 1; const x = { ...o, no: st.counter }; st.orders.push(x); commit(); return x; },
     async updateOrder(id, patch) { const o = st.orders.find(x => x.id === id); if (o) Object.assign(o, patch); commit(); },
     async rateOrder(id, rating, comment) { const o = st.orders.find(x => x.id === id && x.uid === uid); if (o) { o.rating = rating; o.comment = comment || ''; } commit(); },
     async saveMe(m) { const i = st.members.findIndex(x => x.uid === uid); const v = { ...m, uid }; if (i < 0) st.members.push(v); else st.members[i] = v; commit(); },
@@ -72,6 +75,8 @@ async function makeLive() {
       if (kind === 'promos') return colWatch('promos', cb);
       if (kind === 'members') return colWatch('members', cb);
       if (kind === 'admins') return colWatch('admins', cb);
+      if (kind === 'keys') return colWatch('tableKeys', l => cb(Object.fromEntries(l.map(x => [x.n, x.k]))));
+      if (kind === 'private') return onSnapshot(doc(fs, 'private', 'owner'), s => cb(s.exists() ? s.data() : {}), e => console.warn(e.code));
       if (kind === 'settings') return onSnapshot(doc(fs, 'config', 'settings'), s => cb(withDefaults(s.exists() ? s.data() : {})), e => console.warn(e.code));
       if (kind === 'me') return onSnapshot(doc(fs, 'members', uid), s => cb(s.exists() ? s.data() : null), e => console.warn(e.code));
       if (kind === 'orders') return opts.all
@@ -83,6 +88,8 @@ async function makeLive() {
     async seed() { const items = seedMenu(); for (let i = 0; i < items.length; i += 400) { const b = writeBatch(fs); items.slice(i, i + 400).forEach(it => b.set(doc(fs, 'menu', it.id), it)); await b.commit(); } },
     async saveSettings(p) { await setDoc(doc(fs, 'config', 'settings'), clean(p), { merge: true }); },
     async savePromo(p) { await setDoc(doc(fs, 'promos', p.code), clean(p)); },
+    async savePrivate(p) { await setDoc(doc(fs, 'private', 'owner'), clean(p), { merge: true }); await setDoc(doc(fs, 'config', 'settings'), { ownerWa: F.deleteField(), ownerMail: F.deleteField() }, { merge: true }); },
+    async saveKeys(k) { const b = writeBatch(fs); Object.entries(k).forEach(([n, v]) => b.set(doc(fs, 'tableKeys', n), { n, k: v })); await b.commit(); },
     async deletePromo(c) { await deleteDoc(doc(fs, 'promos', c)); },
     async placeOrder(o) {
       const ref = doc(fs, 'counters', 'orders'); let no;

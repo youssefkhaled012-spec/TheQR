@@ -261,3 +261,14 @@ html[dir=rtl] body{font-family:Cairo,Montserrat,system-ui,sans-serif}
  .mnav button.on{background:#fff;color:#0a0a0a}
  .mnav button .dot{position:absolute;top:2px;right:8px;background:#fff;color:#0a0a0a;border:1px solid #0a0a0a;min-width:18px;height:18px;border-radius:99px;font-size:.62rem;display:grid;place-items:center;font-style:normal;font-weight:800}
 }
+
+/* ===== v5: money, safety, printing ===== */
+.paybox{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin-top:.5rem;padding:.6rem;border:1.5px dashed #0a0a0a;border-radius:14px}
+.paybox b{flex:1 0 100%}
+.collect{margin-top:.5rem;border:2px solid #0a0a0a;font-weight:800;min-height:48px}
+.paidline{margin-top:.5rem;padding:.5rem .7rem;border-radius:12px;background:#eee;font-weight:700;font-size:.85rem}
+.pricewarn{margin-top:.4rem;padding:.5rem .7rem;border-radius:12px;background:#fdecea;color:#a3261a;font-weight:700;font-size:.85rem}
+.demobar{background:#f1f1f1;text-align:center;font-size:.8rem;font-weight:700;padding:.35rem}.demobar a{color:inherit;margin-inline-start:.5rem}
+.lockrow{margin-top:1rem;border-top:1px solid #e4e4e4;padding-top:.8rem}
+#printbox{display:none}
+@media print{body.printing-ticket>*:not(#printbox){display:none!important}body.printing-ticket #printbox{display:block;font-size:14px;line-height:1.5;color:#000;max-width:72mm}}
