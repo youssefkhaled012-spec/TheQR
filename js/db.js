@@ -22,13 +22,15 @@ function makeDemo() {
   const fresh = () => ({ menu: seedMenu(), settings: { ...DEFAULT_SETTINGS }, promos: [], orders: [], members: [], admins: [], counter: 100, requests: [], cafes: [], keys: {}, private: {} });
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   st = read() || fresh();
-  const write = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('demo storage full', e); } bc && bc.postMessage(1); };
+  const write = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('demo storage full', e); } bc && bc.postMessage(st); };
   const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(KEY) : null;
   const data = { menu: () => st.menu, settings: () => withDefaults(st.settings), promos: () => st.promos, admins: () => st.admins, keys: () => st.keys || {}, requests: () => st.requests || [], cafes: () => st.cafes || [], private: () => st.private || {}, members: () => st.members, me: () => st.members.find(m => m.uid === uid) || null };
   const mine = () => st.orders.filter(o => o.uid === uid);
   const run = s => s.cb(s.kind === 'orders' ? (s.all ? st.orders : mine()) : data[s.kind]());
   const emit = () => subs.forEach(run);
-  if (bc) bc.onmessage = () => { st = read() || st; emit(); };
+  // The message carries the data itself: reading storage here could still return the old copy.
+  if (bc) bc.onmessage = e => { st = e.data; emit(); };
+  if (typeof window !== 'undefined') window.addEventListener('storage', e => { if (e.key === KEY) { st = read() || st; emit(); } });
   write();
   const staffEmail = () => localStorage.getItem('qr3-staff');
   const commit = () => { write(); emit(); };

@@ -6,8 +6,37 @@ import { PLACES, seedMenu } from './seed.js';
 
 const hash = (location.hash.match(/table-(\d+)/) || location.search.match(/table=(\d+)/) || [])[1] || '1';
 const keyOf = () => (location.hash.match(/table-\d+-([a-z0-9]+)/) || [])[1] || '';
-const S = { tkey: keyOf(), sample: false, view: 'home', hist: [], place: 0, cat: null, q: '', cart: {}, pay: 'visa', promo: '', table: hash, qrTable: hash, open: null, menu: [], settings: {}, promos: [], orders: [], me: null, uid: null, eye: null, rt: 0, rcv: '', last: null, gift: false, ready: false, busy: false, joinDraft: {}, asked: {}, reward: '' };
+const S = { tkey: keyOf(), sample: false, view: 'home', hist: [], place: 0, cat: null, q: '', cart: {}, pay: 'visa', promo: '', table: hash, qrTable: hash, open: null, menu: [], settings: {}, promos: [], orders: [], me: null, uid: null, eye: null, rt: 0, rcv: '', last: null, gift: false, ready: false, busy: false, joinDraft: {}, asked: {}, reward: '', seated: false, picking: false, changed: false, warned: false };
 const app = () => $('#app');
+// One person sits at one table. The choice is shared by every tab, and an open order pins it.
+const SEAT = 'qr-seat' + (cafe ? '-' + cafe : '') + (demo ? '-demo' : '');
+const scanned = !!(location.hash.match(/table-\d+/) || location.search.match(/table=\d+/));
+const readSeat = () => { try { const s = JSON.parse(localStorage.getItem(SEAT)); return s && Date.now() - s.at < 3 * 36e5 ? s : null; } catch (e) { return null; } };
+const myOpen = () => S.orders.filter(o => !o.closed && o.status !== 'Cancelled' && !(o.paid && o.status === 'Served') && Date.now() - o.createdAt < 6 * 36e5).sort((a, b) => b.createdAt - a.createdAt)[0];
+const tableCount = () => +S.settings.tables || 20;
+function syncSeat() {
+  const o = myOpen(), s = readSeat();
+  if (o) { S.table = String(o.table); S.seated = true; return; }
+  const valid = s && +s.table <= tableCount() && (!scanned || s.scanned === S.qrTable || S.changed);
+  S.seated = !!valid; if (valid) { S.table = String(s.table); if (!scanned) S.qrTable = S.table; } else if (scanned) S.table = S.qrTable;
+}
+function takeSeat(n) {
+  S.table = String(n); if (!scanned) S.qrTable = S.table; S.seated = true; S.picking = false;
+  try { localStorage.setItem(SEAT, JSON.stringify({ table: S.table, scanned: S.qrTable, at: Date.now() })); } catch (e) { /* private mode */ }
+}
+function seatSheet() {
+  if (S.view === 'join' || S.sample || S.eye || S.open || (scanned && (+S.qrTable < 1 || +S.qrTable > tableCount()))) return '';
+  if (S.seated && !S.picking) {
+    // Scanned another table's code while an order is still open.
+    if (!myOpen() || !scanned || S.table === S.qrTable || S.warned) return '';
+    return `<div class="modal"><div class="sheet seat"><h2>${t('You are at table {n}', { n: esc(S.table) })}</h2><p class="mute">${t('You have an open order there. To move to another table, ask a member of staff.')}</p><button class="btn primary wide" data-act="stay">${t('OK')}</button></div></div>`;
+  }
+  const last = readSeat(), pre = scanned ? S.qrTable : '';
+  return `<div class="modal"><div class="sheet seat"><h2>${t('Which table are you at?')}</h2>
+  ${last && pre && last.table !== pre ? `<p class="mute">${t('You were at table {n}. Choose where you are sitting now.', { n: esc(last.table) })}</p>` : ''}
+  ${pre ? `<button class="btn primary wide big" data-act="seat" data-n="${esc(pre)}">${t('Table {n}, that is me', { n: esc(pre) })}</button><p class="mute sm center">${t('Or pick another table')}</p>` : `<p class="mute sm">${t('The number is written on your table.')}</p>`}
+  <div class="seatgrid">${Array.from({ length: tableCount() }, (_, i) => `<button class="btn ${String(i + 1) === S.table && S.seated ? 'primary' : ''}" data-act="seat" data-n="${i + 1}">${i + 1}</button>`).join('')}</div></div></div>`;
+}
 const byId = id => S.menu.find(m => m.id === id);
 const cats = p => [...new Set(S.menu.filter(m => m.place === p).map(m => m.cat))];
 const cnt = () => Object.values(S.cart).reduce((a, b) => a + b, 0);
@@ -42,7 +71,7 @@ const closedText = () => { const m = closedMsg(); return m ? t(m, { a: S.setting
 /* ------------------------------ views ------------------------------ */
 function header() {
   const back = S.hist.length && !['home', 'join'].includes(S.view) ? `<button class="btn ghost sm" data-act="back">${lang === 'ar' ? '→' : '←'} ${t('Back')}</button>` : '';
-  return `${demo ? `<div class="demobar">${t('Demo: orders here are not real.')} <a href="?demo=0${cafe ? '&c=' + cafe : ''}">${t('Exit demo')}</a></div>` : ''}<header class="top"><div class="brand">${logoSvg(34, true)}<b>${esc(S.settings.cafeName || 'QR')}</b></div><div class="top-r">${back}<span class="pill">${t('Table')} ${esc(S.table)}</span><button class="btn ghost sm" data-act="lang" aria-label="Language">${lang === 'ar' ? 'English' : 'العربية'}</button></div></header>`;
+  return `${demo ? `<div class="demobar">${t('Demo: orders here are not real.')} <a href="?demo=0${cafe ? '&c=' + cafe : ''}">${t('Exit demo')}</a></div>` : ''}<header class="top"><div class="brand">${logoSvg(34, true)}<b>${esc(S.settings.cafeName || 'QR')}</b></div><div class="top-r">${back}<button class="pill seatpill" data-act="changeseat">${t('Table')} ${esc(S.table)}</button><button class="btn ghost sm" data-act="lang" aria-label="Language">${lang === 'ar' ? 'English' : 'العربية'}</button></div></header>`;
 }
 const ICON = {
   menu: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1.5-3 4-3 7 0 2 1 3 3 3v8"/>',
@@ -96,11 +125,10 @@ const views = {
     const L = lines(); if (!L.length) return `<div class="empty"><p>${t('Your cart is empty.')}</p><button class="btn primary" data-act="go" data-v="menu">${t('Browse the menu')}</button></div>`;
     const cm = closedText(), v = S.settings, d = disc(), pays = [['visa', v.payVisa !== false, 'Visa'], ['insta', v.payInsta !== false, 'InstaPay'], ['cash', v.payCash !== false, 'Cash at table']].filter(x => x[1]);
     if (!pays.find(p => p[0] === S.pay)) S.pay = pays[0] && pays[0][0];
-    const tables = Array.from({ length: v.tables || 20 }, (_, i) => i + 1);
     const gift = subtotal() >= (v.giftMin || 300);
     return `<h1>${t('Your order')}</h1>${cm ? `<div class="card warnbox">${esc(cm)}</div>` : ''}
     <div class="card">${L.map(l => `<div class="row2 line"><span>${l.q} × ${esc(l.disp)}</span><b>${money(l.q * l.price)}</b><span class="qty"><button class="btn ghost sm" data-act="dec" data-k="${esc(l.key)}" aria-label="${t('Remove one')}">−</button><button class="btn ghost sm" data-act="inc" data-k="${esc(l.key)}" aria-label="${t('Add one')}">+</button></span></div>`).join('')}</div>
-    <div class="card"><label>${t('Your table')}<select id="tb">${tables.map(n => `<option ${String(n) === String(S.table) ? 'selected' : ''}>${n}</option>`).join('')}</select></label><p class="mute sm">${t('Scanned the code on another table? Pick yours, so your food reaches the right seat.')}</p></div>
+    <div class="card row2"><span>${t('Your table')}: <b>${esc(S.table)}</b></span><button class="btn sm" data-act="changeseat">${t('Change')}</button></div>
     <div class="card"><div class="row2"><input id="pc" placeholder="${t('Promo code')}" value="${esc(S.promo)}"><button class="btn" data-act="promo">${t('Apply')}</button></div></div>
     ${rewardCard()}
     ${gift ? `<div class="card gift"><b>🎁 ${t('Limited reward unlocked')}</b><p class="mute">${t('A free chocolate chip cookie, while it lasts.')}</p><button class="btn ${S.gift ? 'primary' : ''}" data-act="gift">${S.gift ? t('Claimed ✓') : t('Claim')}</button></div>` : ''}
@@ -162,9 +190,9 @@ let raf = 0, rd = null;
 let lastKey = '';
 function render() {
   if (!S.ready) return;
-  applyDir();
+  applyDir(); syncSeat();
   const key = S.view + (S.eye ? 'e' : '') + (S.open ? 'o' : ''); app().classList.toggle('still', key === lastKey); lastKey = key;
-  app().innerHTML = header() + `<main class="page">${views[S.view]()}</main>` + cartBar() + nav() + modal() + optSheet();
+  app().innerHTML = header() + `<main class="page">${views[S.view]()}</main>` + cartBar() + nav() + modal() + optSheet() + seatSheet();
   if (S.eye) draw3d(); else { cancelAnimationFrame(raf); }
 }
 function go(v) { if (v !== S.view) { S.hist.push(S.view); if (S.hist.length > 20) S.hist.shift(); } S.view = v; render(); window.scrollTo(0, 0); }
@@ -196,6 +224,9 @@ const A = {
   rt(e, el) { S.rt = +el.dataset.n; render(); },
   async rate() { if (!S.rt) return toast('Choose a star rating'); await db.rateOrder(S.last, S.rt, S.rcv.trim()); S.rt = 0; S.rcv = ''; },
   async logout() { await db.guestSignOut(); S.me = null; S.orders = live ? [] : S.orders; if (live) location.reload(); else render(); },
+  seat(e, el) { S.changed = true; takeSeat(el.dataset.n); S.warned = true; render(); },
+  stay() { S.warned = true; render(); },
+  changeseat() { if (myOpen()) return toast('You have an open order there. To move to another table, ask a member of staff.'); S.picking = true; render(); },
   async savepoints() {
     try { await db.googleGuest(); } catch (err) { console.warn(err); return toast('Google sign-in did not work'); }
     if (S.me) { try { await db.saveMe(S.me); } catch (err) { console.warn(err); } }
@@ -203,6 +234,7 @@ const A = {
   },
   async ask(e, el) {
     const type = el.dataset.k; if (tableProblem() || asked(type)) return;
+    syncSeat(); if (!S.seated) { S.picking = true; return render(); }
     const table = String(S.table);
     try { await db.addRequest({ id: table + '-' + type, type, table, qrTable: String(S.qrTable), key: S.tkey, uid: S.uid, at: Date.now() }); }
     catch (err) { console.warn(err); return toast('Could not send. Please ask a member of staff.'); }
@@ -210,6 +242,7 @@ const A = {
   },
   async order() {
     const m = closedMsg(); if (m) return toast(closedText());
+    syncSeat(); if (!S.seated) { S.picking = true; return render(); }
     const L = lines(); if (!L.length || S.busy) return;
     S.busy = true; render();
     const o = { id: String(Date.now()), uid: S.uid, name: S.me?.name || '', contact: S.me?.contact || '', table: String(S.table), qrTable: String(S.qrTable), key: S.tkey, pay: S.pay, lines: L.map(l => ({ key: l.key, id: l.id, name: l.name, nameAr: byId(l.id)?.nameAr || '', q: l.q, place: l.place, min: l.min, price: l.price })), subtotal: subtotal(), disc: disc(), promo: promoObj() ? S.promo : '', service: bill().service, tax: bill().tax, total: total(), status: 'Received', createdAt: Date.now(), since: Date.now(), ready: 0, eta: 0 };
@@ -238,7 +271,6 @@ document.addEventListener('input', debounce(e => { if (e.target.id === 'q') { S.
 document.addEventListener('change', e => {
   if (e.target.name === 'size' || e.target.id === 'ex') { const m = byId(S.open), sz = document.querySelector('input[name=size]:checked'); $$('.opt').forEach(o => o.classList.toggle('on', o.querySelector('input').checked)); if (m) $('#addbtn').textContent = t('Add to cart') + ' · ' + money(m.price + (sz && +sz.value ? 25 : 0) + ($('#ex').checked ? 20 : 0)); }
   if (e.target.id === 'rw') { S.reward = e.target.value; render(); }
-  if (e.target.id === 'tb') { S.table = e.target.value; render(); }
   if (e.target.id === 'notify') { S.me.offers = e.target.checked; db.saveMe(S.me); }
 });
 
@@ -277,7 +309,7 @@ async function boot() {
   db.watch('orders', l => {
     S.orders = l;
     l.forEach(o => { const p = prevStatus[o.id]; if (p && p !== o.status && o.id === S.last) { beep(); toast(o.status === 'Preparing' ? 'Your order is being prepared' : o.status === 'On its way' ? 'Your order is on its way' : o.status === 'Served' ? 'Enjoy your order!' : o.status === 'Cancelled' ? 'Sorry, the staff could not accept this order. Please ask at the counter.' : '…'); } prevStatus[o.id] = o.status; });
-    if (S.ready && ['status', 'orders', 'profile', 'home'].includes(S.view) && !document.activeElement?.matches?.('input')) render();
+    if (S.ready && ['status', 'orders', 'profile', 'home', 'menu', 'cart'].includes(S.view) && !document.activeElement?.matches?.('input')) render();
   });
   await new Promise(r => setTimeout(r, 30));
   S.view = 'menu'; S.ready = true; render();
@@ -288,6 +320,7 @@ async function boot() {
     else if (o.status === 'Received' && Date.now() - o.since > 120000 && !S.late) { S.late = true; render(); }
   }, 1000);
 }
+window.addEventListener('storage', e => { if (e.key === SEAT) { S.changed = true; render(); } });
 window.addEventListener('hashchange', () => { const h = (location.hash.match(/table-(\d+)/) || [])[1]; if (h) { S.table = S.qrTable = h; S.tkey = keyOf(); render(); } });
 boot().catch(err => { console.error(err); const a = app(); if (a) a.innerHTML = `<div class="empty"><p>${t('Something went wrong. Please refresh the page.')}</p></div>`; });
 export { S, A, render };

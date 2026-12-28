@@ -303,3 +303,11 @@ html[dir=rtl] body{font-family:Cairo,Montserrat,system-ui,sans-serif}
 #app:not(:has(.shell)) .btn.sm{min-height:44px}
 .qty .btn{min-height:44px}
 .bigphoto{width:100%;border-radius:16px;margin:.6rem 0}
+
+/* v8: table picker, paid tables, history */
+.seat{max-height:85vh;overflow:auto}.seat .big{min-height:56px;font-size:1.1rem}
+.seatgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:.5rem}.seatgrid .btn{min-height:52px;padding:0}
+.seatpill{cursor:pointer;min-height:44px;color:inherit;font:inherit;font-size:.85rem}
+.tcell.paid{border:2px solid #0a0a0a;background:repeating-linear-gradient(135deg,#fff,#fff 8px,#ececec 8px,#ececec 16px)}
+.hrow{padding:.45rem 0;border-bottom:1px solid var(--line)}
+.modal{background:rgba(0,0,0,.5)}
