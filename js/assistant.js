@@ -2,7 +2,7 @@
 import { t } from './i18n.js';
 
 const admin = location.pathname.includes('/admin');
-const bot = '<svg class="rv-bot" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 13V8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle class="rv-dot" cx="24" cy="6.5" r="3" fill="#fff"/><rect x="3" y="23" width="6" height="11" rx="3" fill="#bdbdbd"/><rect x="39" y="23" width="6" height="11" rx="3" fill="#bdbdbd"/><rect x="7" y="13" width="34" height="29" rx="13" fill="#fff"/><rect x="11.5" y="19" width="25" height="16" rx="8" fill="#0a0a0a"/><g class="rv-eyes" fill="#fff"><ellipse cx="18.5" cy="25.5" rx="2.6" ry="3.2"/><ellipse cx="29.5" cy="25.5" rx="2.6" ry="3.2"/></g><path d="M20.5 31q3.500 2.600 7 0" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const bot = '<svg class="rv-bot" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="#fff"/><path d="M24 9C25.800 18.600 29.400 22.200 39 24C29.400 25.800 25.800 29.400 24 39C22.200 29.400 18.600 25.800 9 24C18.600 22.200 22.200 18.600 24 9Z" fill="#0a0a0a"/></svg>';
 const questions = admin
   ? ['How much did we sell today?', 'What are the best sellers?', 'Which hours are busiest?', 'Which items are not selling?']
   : ['What do you recommend?', 'Something without caffeine', 'What goes well with coffee?'];
@@ -10,8 +10,9 @@ const questions = admin
 const fab = document.createElement('button');
 fab.type = 'button';
 fab.className = 'rv-fab ' + (admin ? 'rv-admin' : 'rv-guest');
-fab.innerHTML = bot + '<span class="rv-tag">AI</span>';
-fab.setAttribute('aria-label', 'Revy AI');
+const label = () => { fab.innerHTML = `${bot}<span>${t('Ask Revy')}</span>`; };
+label();
+new MutationObserver(label).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 const box = document.createElement('div');
 box.className = 'rv-box ' + (admin ? 'rv-admin' : 'rv-guest');
 box.hidden = true;
@@ -31,3 +32,5 @@ addEventListener('keydown', e => { if (e.key === 'Escape') box.hidden = true; })
 // close it when the page behind changes (language, screen)
 addEventListener('click', e => { if (!box.hidden && !box.contains(e.target) && !fab.contains(e.target) && box.isConnected) box.hidden = true; });
 document.body.append(box, fab);
+// on the guest menu it shrinks to the star while scrolling, so it covers less of the list
+if (!admin) addEventListener('scroll', () => fab.classList.toggle('rv-min', scrollY > 80), { passive: true });

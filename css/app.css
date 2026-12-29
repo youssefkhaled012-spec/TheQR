@@ -312,12 +312,11 @@ html[dir=rtl] body{font-family:Cairo,Montserrat,system-ui,sans-serif}
 .hrow{padding:.45rem 0;border-bottom:1px solid var(--line)}
 .modal{background:rgba(0,0,0,.5)}
 /* Revy AI agent (look only) */
-.rv-fab{position:fixed;z-index:31;inset-inline-start:14px;width:62px;height:62px;padding:0;border-radius:50%;border:3px solid #fff;background:radial-gradient(circle at 30% 25%,#4a4a4a,#0a0a0a 62%);display:grid;place-items:center;cursor:pointer;box-shadow:0 0 0 1px #0a0a0a,0 10px 26px rgba(0,0,0,.35);transition:transform .2s}
-.rv-fab:hover,.rv-fab:focus-visible{transform:translateY(-3px) scale(1.05)}
-.rv-fab .rv-bot{width:46px;height:46px}
-.rv-tag{position:absolute;top:-6px;inset-inline-end:-8px;background:#fff;color:#0a0a0a;border:2px solid #0a0a0a;border-radius:99px;padding:1px 7px;font-size:.66rem;font-weight:800;line-height:1.4;letter-spacing:.03em}
+.rv-fab{position:fixed;z-index:31;inset-inline-start:14px;display:flex;align-items:center;gap:.6rem;height:52px;padding:0;padding-inline:7px 18px;border-radius:99px;border:1px solid #444;background:radial-gradient(circle at 30% 0%,#4a4a4a,#0a0a0a 65%);color:#fff;font:inherit;font-weight:800;font-size:.95rem;white-space:nowrap;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.35);transition:transform .2s}
+.rv-fab:hover,.rv-fab:focus-visible{transform:translateY(-2px)}
+.rv-fab .rv-bot{width:38px;height:38px;flex:none}
 .rv-head .rv-bot{width:40px;height:40px;flex:none}
-@media(prefers-reduced-motion:no-preference){.rv-eyes{animation:rvblink 4.5s infinite;transform-origin:24px 25.5px}@keyframes rvblink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}}
+.rv-fab.rv-min{padding-inline:6px;gap:0}.rv-fab.rv-min span{display:none}
 .rv-fab.rv-guest{bottom:calc(146px + env(safe-area-inset-bottom));inset-inline-start:max(14px,calc(50% - 266px))}
 .rv-fab.rv-admin{bottom:20px;inset-inline-start:auto;inset-inline-end:20px}
 .rv-box{position:fixed;z-index:40;width:min(360px,calc(100vw - 24px));max-height:min(480px,calc(100vh - 110px));display:flex;flex-direction:column;background:#fff;color:#0a0a0a;border:1px solid #ddd;border-radius:22px;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,.28)}
