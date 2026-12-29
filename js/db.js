@@ -2,12 +2,19 @@
 import { CONFIG } from './config.js';
 import { seedMenu, DEFAULT_SETTINGS } from './seed.js';
 
-// ?demo=1 tries the site with throwaway data. It lasts only for that browser tab, so a real guest can never get stuck in it.
-const forceDemo = (() => { try { localStorage.removeItem('qr-force-demo'); const q = new URLSearchParams(location.search).get('demo'); if (q === '1') sessionStorage.setItem('qr-demo-tab', '1'); if (q === '0') sessionStorage.removeItem('qr-demo-tab'); return sessionStorage.getItem('qr-demo-tab') === '1'; } catch (e) { return false; } })();
+// Demo or real database, remembered per browser tab. ?demo=1 and ?demo=0 switch it.
+const forceDemo = (() => {
+  const q = new URLSearchParams(location.search).get('demo');
+  try {
+    localStorage.removeItem('qr-force-demo');
+    if (q === '1' || q === '0') sessionStorage.setItem('qr-demo-tab', q);
+    return (q || sessionStorage.getItem('qr-demo-tab') || (CONFIG.demoByDefault ? '1' : '0')) === '1';
+  } catch (e) { return q ? q === '1' : !!CONFIG.demoByDefault; }
+})();
 // ?c=name selects one cafe when several share this website. Without it, the first cafe is used.
 export const cafe = (() => { const c = (new URLSearchParams(location.search).get('c') || '').toLowerCase(); return /^[a-z0-9-]{2,30}$/.test(c) ? c : ''; })();
 export const demo = forceDemo;
-const qs = [forceDemo ? 'demo=1' : '', cafe ? 'c=' + cafe : ''].filter(Boolean).join('&');
+const qs = [forceDemo ? (CONFIG.demoByDefault ? '' : 'demo=1') : (CONFIG.demoByDefault ? 'demo=0' : ''), cafe ? 'c=' + cafe : ''].filter(Boolean).join('&');
 export const demoQuery = qs ? '?' + qs : '';
 export const live = !forceDemo && !!(CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId);
 export const db = {};
